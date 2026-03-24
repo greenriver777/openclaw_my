@@ -9,14 +9,6 @@ export const DEEPINFRA_BASE_URL = "https://api.deepinfra.com/v1/openai/";
 export const DEEPINFRA_DEFAULT_MODEL_ID = "zai-org/GLM-5";
 export const DEEPINFRA_DEFAULT_MODEL_REF = `deepinfra/${DEEPINFRA_DEFAULT_MODEL_ID}`;
 
-/** Default cost for DeepInfra models (actual cost varies by model). */
-const DEEPINFRA_DEFAULT_COST = {
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-};
-
 /** Default context window and max tokens for discovered models. */
 const DEEPINFRA_DEFAULT_CONTEXT_WINDOW = 128000;
 const DEEPINFRA_DEFAULT_MAX_TOKENS = 8192;
@@ -33,7 +25,12 @@ export const DEEPINFRA_MODEL_CATALOG: ModelDefinitionConfig[] = [
     input: ["text"],
     contextWindow: 202752,
     maxTokens: 202752,
-    cost: DEEPINFRA_DEFAULT_COST,
+    cost: {
+      input: 0.8,
+      output: 2.56,
+      cacheRead: 0.16000000000000003,
+      cacheWrite: 0,
+    },
   },
   {
     id: "MiniMaxAI/MiniMax-M2.5",
@@ -42,7 +39,12 @@ export const DEEPINFRA_MODEL_CATALOG: ModelDefinitionConfig[] = [
     input: ["text"],
     contextWindow: 196608,
     maxTokens: 196608,
-    cost: DEEPINFRA_DEFAULT_COST,
+    cost: {
+      input: 0.27,
+      output: 0.95,
+      cacheRead: 0.029999999700000002,
+      cacheWrite: 0,
+    },
   },
   {
     id: "openai/gpt-oss-120b",
@@ -51,7 +53,12 @@ export const DEEPINFRA_MODEL_CATALOG: ModelDefinitionConfig[] = [
     input: ["text"],
     contextWindow: 131072,
     maxTokens: 131072,
-    cost: DEEPINFRA_DEFAULT_COST,
+    cost: {
+      input: 0.039,
+      output: 0.19,
+      cacheRead: 0,
+      cacheWrite: 0,
+    },
   },
   {
     id: "moonshotai/Kimi-K2.5",
@@ -60,7 +67,12 @@ export const DEEPINFRA_MODEL_CATALOG: ModelDefinitionConfig[] = [
     input: ["text", "image"],
     contextWindow: 262144,
     maxTokens: 262144,
-    cost: DEEPINFRA_DEFAULT_COST,
+    cost: {
+      input: 0.45,
+      output: 2.25,
+      cacheRead: 0.070000002,
+      cacheWrite: 0,
+    },
   },
 ];
 

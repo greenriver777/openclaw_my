@@ -82,7 +82,11 @@ describe("discoverDeepInfraModels", () => {
     expect(defaultModel?.input).toEqual(["text"]);
     expect(defaultModel?.contextWindow).toBe(202752);
     expect(defaultModel?.maxTokens).toBe(202752);
-    expect(defaultModel?.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+    expect(defaultModel?.cost).toBeDefined();
+    expect(defaultModel?.cost?.input).not.toBe(0);
+    expect(defaultModel?.cost?.output).not.toBe(0);
+    expect(defaultModel?.cost?.cacheRead).not.toBe(0);
+    expect(defaultModel?.cost?.cacheWrite).toBe(0);
   });
 });
 
