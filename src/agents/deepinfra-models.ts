@@ -188,7 +188,7 @@ export async function discoverDeepInfraModels(): Promise<ModelDefinitionConfig[]
         continue;
       }
       // Skip non-completion models (embeddings, image-gen, etc.)
-      if (entry.metadata === null) {
+      if (!entry.metadata) {
         continue;
       }
       try {
