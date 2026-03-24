@@ -42,7 +42,7 @@ export const DEEPINFRA_MODEL_CATALOG: ModelDefinitionConfig[] = [
     cost: {
       input: 0.27,
       output: 0.95,
-      cacheRead: 0.029999999700000002,
+      cacheRead: 0.03,
       cacheWrite: 0,
     },
   },
