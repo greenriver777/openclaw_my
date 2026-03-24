@@ -60,6 +60,7 @@ import { resolveToolCallArgumentsEncoding } from "../../model-compat.js";
 import { normalizeProviderId, resolveDefaultModelForAgent } from "../../model-selection.js";
 import { supportsModelTools } from "../../model-tool-support.js";
 import { createConfiguredOllamaStreamFn } from "../../ollama-stream.js";
+import { wrapStreamFnWithReActFallback } from "../../local/react-fallback-stream.js";
 import { createOpenAIWebSocketStreamFn, releaseWsSession } from "../../openai-ws-stream.js";
 import { resolveOwnerDisplaySetting } from "../../owner-display.js";
 import { createBundleLspToolRuntime } from "../../pi-bundle-lsp-runtime.js";
@@ -2286,6 +2287,17 @@ export async function runEmbeddedAttempt(
         );
         activeSession.agent.streamFn = wrapOllamaCompatNumCtx(activeSession.agent.streamFn, numCtx);
       }
+
+      const fallbackProviderConfig = params.config?.models?.providers?.[providerIdForNumCtx];
+      activeSession.agent.streamFn = wrapStreamFnWithReActFallback(
+        activeSession.agent.streamFn,
+        {
+          modelId: params.modelId,
+          providerType: fallbackProviderConfig?.api ?? providerIdForNumCtx,
+          toolFallback: fallbackProviderConfig?.toolFallback,
+          reactProfile: fallbackProviderConfig?.reactProfile,
+        }
+      );
 
       const { effectiveExtraParams } = applyExtraParamsToAgent(
         activeSession.agent,
