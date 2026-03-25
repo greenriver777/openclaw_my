@@ -1,3 +1,4 @@
+import baiduPlugin from "../extensions/baidu/index.js";
 import bravePlugin from "../extensions/brave/index.js";
 import duckduckgoPlugin from "../extensions/duckduckgo/index.js";
 import exaPlugin from "../extensions/exa/index.js";
@@ -18,6 +19,12 @@ export const bundledWebSearchPluginRegistrations: ReadonlyArray<{
   readonly plugin: RegistrablePlugin;
   credentialValue: unknown;
 }> = [
+  {
+    get plugin() {
+      return baiduPlugin;
+    },
+    credentialValue: "bce-test",
+  },
   {
     get plugin() {
       return bravePlugin;
