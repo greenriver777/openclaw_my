@@ -1149,8 +1149,11 @@ function tryParseMalformedToolCallArguments(raw: string): ToolCallArgumentRepair
     return undefined;
   }
   try {
-    JSON.parse(raw);
-    return undefined;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return undefined;
+    }
+    return { args: parsed as Record<string, unknown>, trailingSuffix: "" };
   } catch {
     const jsonPrefix = extractBalancedJsonPrefix(raw);
     if (!jsonPrefix) {
@@ -1291,7 +1294,10 @@ function wrapStreamRepairMalformedToolCallArguments(
                   repairedArgsByIndex.set(event.contentIndex, repair.args);
                   repairToolCallArgumentsInMessage(event.partial, event.contentIndex, repair.args);
                   repairToolCallArgumentsInMessage(event.message, event.contentIndex, repair.args);
-                  if (!loggedRepairIndices.has(event.contentIndex)) {
+                  if (
+                    repair.trailingSuffix.length > 0 &&
+                    !loggedRepairIndices.has(event.contentIndex)
+                  ) {
                     loggedRepairIndices.add(event.contentIndex);
                     log.warn(
                       `repairing Kimi tool call arguments after ${repair.trailingSuffix.length} trailing chars`,
