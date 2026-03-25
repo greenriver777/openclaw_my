@@ -33,7 +33,12 @@ function resolveFileUrlPath(source: string): string | undefined {
   try {
     return safeFileURLToPath(source);
   } catch {
-    const normalizedPathname = decodeURIComponent(parsed.pathname).replace(/\\/g, "/");
+    let normalizedPathname: string;
+    try {
+      normalizedPathname = decodeURIComponent(parsed.pathname).replace(/\\/g, "/");
+    } catch {
+      return undefined;
+    }
     if (!normalizedPathname.startsWith("/")) {
       return undefined;
     }
