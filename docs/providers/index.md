@@ -50,6 +50,7 @@ Looking for chat channel docs (WhatsApp/Telegram/Discord/Slack/Mattermost (plugi
 - [Perplexity (web search)](/providers/perplexity-provider)
 - [Qianfan](/providers/qianfan)
 - [Qwen (OAuth)](/providers/qwen)
+- [SambaNova](/providers/sambanova)
 - [SGLang (local models)](/providers/sglang)
 - [Synthetic](/providers/synthetic)
 - [Together AI](/providers/together)
