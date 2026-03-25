@@ -3,7 +3,7 @@ import path from "node:path";
 
 /**
  * Trust level for system binary resolution.
- * - "strict": Only immutable OS-managed directories. Use for security-critical
+ * - "strict": Only fixed OS-managed directories. Use for security-critical
  *   binaries like openssl where a compromised binary has high impact.
  * - "standard": Strict dirs plus platform package-manager directories (e.g.
  *   Homebrew on macOS) appended after system dirs. Use for tool binaries like
@@ -22,6 +22,9 @@ const UNIX_BASE_TRUSTED_DIRS = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"] as con
 // security-critical ones like openssl — callers needing higher
 // assurance should stick with "strict".
 const DARWIN_STANDARD_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"] as const;
+const WINDOWS_SYSTEM_ROOT = "C:\\Windows";
+const WINDOWS_PROGRAM_FILES = "C:\\Program Files";
+const WINDOWS_PROGRAM_FILES_X86 = "C:\\Program Files (x86)";
 
 // Windows extensions to probe when searching for executables.
 const WIN_PATHEXT = [".exe", ".cmd", ".bat", ".com"] as const;
@@ -50,20 +53,18 @@ let isExecutableFn: (filePath: string) => boolean = defaultIsExecutable;
  */
 function buildWindowsTrustedDirs(): readonly string[] {
   const dirs: string[] = [];
-  const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
-  dirs.push(path.win32.join(systemRoot, "System32"));
-  dirs.push(path.win32.join(systemRoot, "SysWOW64"));
-
-  const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
-  const programFilesX86 = process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)";
+  // Ignore env overrides here: these roots define trust and must not be
+  // steerable via a poisoned launch environment.
+  dirs.push(path.win32.join(WINDOWS_SYSTEM_ROOT, "System32"));
+  dirs.push(path.win32.join(WINDOWS_SYSTEM_ROOT, "SysWOW64"));
 
   // OpenSSL common install locations on Windows.
-  dirs.push(path.win32.join(programFiles, "OpenSSL-Win64", "bin"));
-  dirs.push(path.win32.join(programFiles, "OpenSSL", "bin"));
-  dirs.push(path.win32.join(programFilesX86, "OpenSSL", "bin"));
+  dirs.push(path.win32.join(WINDOWS_PROGRAM_FILES, "OpenSSL-Win64", "bin"));
+  dirs.push(path.win32.join(WINDOWS_PROGRAM_FILES, "OpenSSL", "bin"));
+  dirs.push(path.win32.join(WINDOWS_PROGRAM_FILES_X86, "OpenSSL", "bin"));
 
   // ffmpeg common install locations (choco, winget, manual).
-  dirs.push(path.win32.join(programFiles, "ffmpeg", "bin"));
+  dirs.push(path.win32.join(WINDOWS_PROGRAM_FILES, "ffmpeg", "bin"));
 
   return dirs;
 }
@@ -72,8 +73,7 @@ function buildWindowsTrustedDirs(): readonly string[] {
  * Build the trusted-dir list for Unix (macOS, Linux, etc.), extending
  * UNIX_BASE_TRUSTED_DIRS with platform/environment-specific paths.
  *
- * Strict: only root-owned system directories and Nix store paths
- * (content-addressed and immutable).
+ * Strict: only fixed OS-managed directories.
  *
  * Standard: strict dirs plus platform package-manager directories appended
  * after, so OS binaries always take priority.
@@ -82,27 +82,11 @@ function buildUnixTrustedDirs(trust: SystemBinTrust): readonly string[] {
   const dirs: string[] = [...UNIX_BASE_TRUSTED_DIRS];
   const platform = process.platform;
 
-  // NIX_PROFILES is env input and often contains mutable per-user profiles.
-  // Only content-addressed store paths are trusted from the environment.
-  if (process.env.NIX_PROFILES) {
-    for (const profile of process.env.NIX_PROFILES.split(" ")) {
-      const trimmed = profile.trim();
-      if (!trimmed || !path.isAbsolute(trimmed)) {
-        continue;
-      }
-      const resolved = path.resolve(trimmed);
-      if (resolved.startsWith("/nix/store/")) {
-        dirs.push(path.join(resolved, "bin"));
-      }
-    }
-  }
-  // NixOS system profile path. This is distinct from user/profile symlink
-  // layers such as /nix/var/nix/profiles/default, which may be mutable on
-  // single-user installs and are therefore excluded from the default trust set.
-  // Callers that intentionally rely on such paths must opt in via extraDirs.
-  dirs.push("/run/current-system/sw/bin");
-
   if (platform === "linux") {
+    // Fixed NixOS system profile path. Never derive trust from NIX_PROFILES:
+    // env-controlled Nix store/profile entries can be attacker-selected.
+    // Callers that intentionally rely on non-default Nix paths must opt in via extraDirs.
+    dirs.push("/run/current-system/sw/bin");
     dirs.push("/snap/bin");
   }
 

@@ -124,39 +124,16 @@ describe("trusted directory list", () => {
       expect(dirs).not.toContain("/usr/local/bin");
     });
 
-    it("includes only immutable or system-managed default Nix paths", () => {
-      const dirs = _getTrustedDirs();
-      expect(dirs).toContain("/run/current-system/sw/bin");
-      expect(dirs).not.toContain("/nix/var/nix/profiles/default/bin");
-    });
-
-    it("includes NIX_PROFILES entries only when they are direct store paths", () => {
-      const saved = process.env.NIX_PROFILES;
-      try {
-        process.env.NIX_PROFILES = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-ffmpeg-7.1";
-        _resetResolveSystemBin((p: string) => executables.has(path.resolve(p)));
-        const dirs = _getTrustedDirs();
-        expect(dirs).toContain("/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-ffmpeg-7.1/bin");
-      } finally {
-        if (saved === undefined) {
-          delete process.env.NIX_PROFILES;
-        } else {
-          process.env.NIX_PROFILES = saved;
-        }
-        _resetResolveSystemBin();
-      }
-    });
-
-    it("rejects mutable or non-store NIX_PROFILES entries", () => {
+    it("ignores env-controlled NIX_PROFILES entries, including direct store paths", () => {
       const saved = process.env.NIX_PROFILES;
       try {
         process.env.NIX_PROFILES =
-          "/tmp/evil /home/user/.nix-profile /nix/var/nix/profiles/per-user/alice/profile /nix/var/nix/profiles/default";
+          "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-ffmpeg-7.1 /tmp/evil /home/user/.nix-profile /nix/var/nix/profiles/default";
         _resetResolveSystemBin((p: string) => executables.has(path.resolve(p)));
         const dirs = _getTrustedDirs();
+        expect(dirs).not.toContain("/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-ffmpeg-7.1/bin");
         expect(dirs).not.toContain("/tmp/evil/bin");
         expect(dirs).not.toContain("/home/user/.nix-profile/bin");
-        expect(dirs).not.toContain("/nix/var/nix/profiles/per-user/alice/profile/bin");
         expect(dirs).not.toContain("/nix/var/nix/profiles/default/bin");
       } finally {
         if (saved === undefined) {
@@ -209,23 +186,59 @@ describe("trusted directory list", () => {
   }
 
   if (process.platform === "linux") {
-    it("includes /snap/bin on Linux", () => {
-      expect(_getTrustedDirs()).toContain("/snap/bin");
+    it("includes Linux system-managed directories", () => {
+      const dirs = _getTrustedDirs();
+      expect(dirs).toContain("/run/current-system/sw/bin");
+      expect(dirs).toContain("/snap/bin");
     });
   }
 
   if (process.platform === "win32") {
     it("includes Windows system directories", () => {
       const dirs = _getTrustedDirs();
-      const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
-      expect(dirs).toContain(path.win32.join(systemRoot, "System32"));
+      expect(dirs).toContain(path.win32.join("C:\\Windows", "System32"));
     });
 
     it("includes Program Files OpenSSL and ffmpeg paths", () => {
       const dirs = _getTrustedDirs();
-      const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
-      expect(dirs).toContain(path.win32.join(programFiles, "OpenSSL-Win64", "bin"));
-      expect(dirs).toContain(path.win32.join(programFiles, "ffmpeg", "bin"));
+      expect(dirs).toContain(path.win32.join("C:\\Program Files", "OpenSSL-Win64", "bin"));
+      expect(dirs).toContain(path.win32.join("C:\\Program Files", "ffmpeg", "bin"));
+    });
+
+    it("ignores env overrides for Windows trusted roots", () => {
+      const savedSystemRoot = process.env.SystemRoot;
+      const savedProgramFiles = process.env.ProgramFiles;
+      const savedProgramFilesX86 = process.env["ProgramFiles(x86)"];
+      try {
+        process.env.SystemRoot = "D:\\evil\\Windows";
+        process.env.ProgramFiles = "D:\\evil\\Program Files";
+        process.env["ProgramFiles(x86)"] = "D:\\evil\\Program Files (x86)";
+        _resetResolveSystemBin((p: string) => executables.has(path.resolve(p)));
+        const dirs = _getTrustedDirs();
+        expect(dirs).toContain(path.win32.join("C:\\Windows", "System32"));
+        expect(dirs).toContain(path.win32.join("C:\\Program Files", "OpenSSL-Win64", "bin"));
+        expect(dirs).not.toContain(path.win32.join("D:\\evil\\Windows", "System32"));
+        expect(dirs).not.toContain(
+          path.win32.join("D:\\evil\\Program Files", "OpenSSL-Win64", "bin"),
+        );
+      } finally {
+        if (savedSystemRoot === undefined) {
+          delete process.env.SystemRoot;
+        } else {
+          process.env.SystemRoot = savedSystemRoot;
+        }
+        if (savedProgramFiles === undefined) {
+          delete process.env.ProgramFiles;
+        } else {
+          process.env.ProgramFiles = savedProgramFiles;
+        }
+        if (savedProgramFilesX86 === undefined) {
+          delete process.env["ProgramFiles(x86)"];
+        } else {
+          process.env["ProgramFiles(x86)"] = savedProgramFilesX86;
+        }
+        _resetResolveSystemBin();
+      }
     });
 
     it("does not include Unix paths on Windows", () => {
