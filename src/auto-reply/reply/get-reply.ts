@@ -10,6 +10,7 @@ import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../../agents/
 import { resolveChannelModelOverride } from "../../channels/model-overrides.js";
 import { type OpenClawConfig, loadConfig } from "../../config/config.js";
 import { applyMergePatch } from "../../config/merge-patch.js";
+import { getAutoModelForMessage } from "../../hooks/auto-model-router.js";
 import { defaultRuntime } from "../../runtime.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
 import { resolveCommandAuthorization } from "../command-auth.js";
@@ -222,6 +223,27 @@ export async function getReplyFromConfig(
     bodyStripped,
   } = sessionState;
 
+  // Auto model routing based on message complexity
+  // Apply routing after session state is initialized but before other overrides
+  const hasSessionModelOverride = Boolean(
+    sessionEntry.modelOverride?.trim() || sessionEntry.providerOverride?.trim(),
+  );
+  const triggerMessage = finalized.Body || triggerBodyNormalized || "";
+  const autoModelResult = await getAutoModelForMessage(triggerMessage, cfg);
+  if (autoModelResult && !hasResolvedHeartbeatModelOverride && !hasSessionModelOverride) {
+    const resolved = resolveModelRefFromString({
+      raw: autoModelResult.model,
+      defaultProvider,
+      aliasIndex,
+    });
+    if (resolved) {
+      provider = resolved.ref.provider;
+      model = resolved.ref.model;
+      // Use defaultRuntime.log instead of direct call
+      defaultRuntime.log(`[auto-model-router] Selected model: ${provider}/${model}`);
+    }
+  }
+
   await applyResetModelOverride({
     cfg,
     agentId,
@@ -253,9 +275,6 @@ export async function getReplyFromConfig(
     groupSubject: sessionEntry.subject ?? sessionCtx.GroupSubject ?? finalized.GroupSubject,
     parentSessionKey: sessionCtx.ParentSessionKey,
   });
-  const hasSessionModelOverride = Boolean(
-    sessionEntry.modelOverride?.trim() || sessionEntry.providerOverride?.trim(),
-  );
   if (!hasResolvedHeartbeatModelOverride && !hasSessionModelOverride && channelModelOverride) {
     const resolved = resolveModelRefFromString({
       raw: channelModelOverride.model,
