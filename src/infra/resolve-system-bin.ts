@@ -113,9 +113,13 @@ export function resolveSystemBin(
   name: string,
   opts?: { extraDirs?: readonly string[] },
 ): string | null {
-  const cached = resolvedCache.get(name);
-  if (cached !== undefined) {
-    return cached;
+  const hasExtra = (opts?.extraDirs?.length ?? 0) > 0;
+
+  if (!hasExtra) {
+    const cached = resolvedCache.get(name);
+    if (cached !== undefined) {
+      return cached;
+    }
   }
 
   const dirs = [...getTrustedDirs(), ...(opts?.extraDirs ?? [])];
@@ -127,14 +131,18 @@ export function resolveSystemBin(
       for (const ext of WIN_PATHEXT) {
         const candidate = path.win32.join(dir, name + ext);
         if (isExecutableFn(candidate)) {
-          resolvedCache.set(name, candidate);
+          if (!hasExtra) {
+            resolvedCache.set(name, candidate);
+          }
           return candidate;
         }
       }
     } else {
       const candidate = path.join(dir, name);
       if (isExecutableFn(candidate)) {
-        resolvedCache.set(name, candidate);
+        if (!hasExtra) {
+          resolvedCache.set(name, candidate);
+        }
         return candidate;
       }
     }

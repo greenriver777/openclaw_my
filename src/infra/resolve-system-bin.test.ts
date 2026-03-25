@@ -52,6 +52,16 @@ describe("resolveSystemBin", () => {
     executables.add(`${customDir}/mytool`);
     expect(resolveSystemBin("mytool", { extraDirs: [customDir] })).toBe(`${customDir}/mytool`);
   });
+
+  it("extraDirs results do not poison the cache for callers without extraDirs", () => {
+    const untrustedDir = "/home/user/.local/bin";
+    executables.add(`${untrustedDir}/ffmpeg`);
+
+    expect(resolveSystemBin("ffmpeg", { extraDirs: [untrustedDir] })).toBe(
+      `${untrustedDir}/ffmpeg`,
+    );
+    expect(resolveSystemBin("ffmpeg")).toBeNull();
+  });
 });
 
 describe("trusted directory list", () => {
