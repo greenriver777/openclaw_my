@@ -80,6 +80,18 @@ export type SessionHistoryItemMetadata = {
   modelOverride?: string;
   providerOverride?: string;
   label?: string;
+  sendPolicy?: "allow" | "deny";
+  queueMode?:
+    | "steer"
+    | "followup"
+    | "collect"
+    | "steer-backlog"
+    | "steer+backlog"
+    | "queue"
+    | "interrupt";
+  queueDebounceMs?: number;
+  queueCap?: number;
+  queueDrop?: "old" | "new" | "summarize";
   inputTokens?: number;
   outputTokens?: number;
   cacheRead?: number;
@@ -247,6 +259,11 @@ export function buildSessionHistoryMetadata(entry: SessionEntry): SessionHistory
     modelOverride: entry.modelOverride,
     providerOverride: entry.providerOverride,
     label: entry.label,
+    sendPolicy: entry.sendPolicy,
+    queueMode: entry.queueMode,
+    queueDebounceMs: entry.queueDebounceMs,
+    queueCap: entry.queueCap,
+    queueDrop: entry.queueDrop,
     inputTokens: entry.inputTokens,
     outputTokens: entry.outputTokens,
     cacheRead: entry.cacheRead,

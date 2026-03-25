@@ -159,6 +159,11 @@ function applyHistoryMetadata(
   entry.modelOverride = metadata?.modelOverride;
   entry.providerOverride = metadata?.providerOverride;
   entry.label = metadata?.label;
+  entry.sendPolicy = metadata?.sendPolicy;
+  entry.queueMode = metadata?.queueMode;
+  entry.queueDebounceMs = metadata?.queueDebounceMs;
+  entry.queueCap = metadata?.queueCap;
+  entry.queueDrop = metadata?.queueDrop;
   entry.inputTokens = metadata?.inputTokens;
   entry.outputTokens = metadata?.outputTokens;
   entry.cacheRead = metadata?.cacheRead;

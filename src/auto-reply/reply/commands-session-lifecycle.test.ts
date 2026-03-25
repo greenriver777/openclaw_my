@@ -562,6 +562,11 @@ describe("/session switch snapshot restore", () => {
     params.sessionEntry = {
       sessionId: "session-current",
       updatedAt: now,
+      sendPolicy: "deny",
+      queueMode: "interrupt",
+      queueDebounceMs: 250,
+      queueCap: 9,
+      queueDrop: "old",
       inputTokens: 12,
       outputTokens: 3,
       cacheRead: 5,
@@ -585,6 +590,11 @@ describe("/session switch snapshot restore", () => {
     await handleSessionCommand(params, true);
 
     expect(params.sessionEntry.sessionId).toBe("session-old");
+    expect(params.sessionEntry.sendPolicy).toBeUndefined();
+    expect(params.sessionEntry.queueMode).toBeUndefined();
+    expect(params.sessionEntry.queueDebounceMs).toBeUndefined();
+    expect(params.sessionEntry.queueCap).toBeUndefined();
+    expect(params.sessionEntry.queueDrop).toBeUndefined();
     expect(params.sessionEntry.inputTokens).toBeUndefined();
     expect(params.sessionEntry.outputTokens).toBeUndefined();
     expect(params.sessionEntry.cacheRead).toBeUndefined();
@@ -625,6 +635,64 @@ describe("/session switch snapshot restore", () => {
         sessionFile: "/tmp/current.jsonl",
       }),
     ]);
+  });
+
+  it("round-trips send and queue settings through session history", async () => {
+    const params = buildCommandTestParams("/session back", baseCfg);
+    const now = Date.now();
+    params.sessionEntry = {
+      sessionId: "session-current",
+      updatedAt: now,
+      sendPolicy: "deny",
+      queueMode: "interrupt",
+      queueDebounceMs: 250,
+      queueCap: 9,
+      queueDrop: "old",
+      sessionHistory: [
+        {
+          sessionId: "session-old",
+          createdAt: now - 1_000,
+          metadata: {
+            sendPolicy: "allow",
+            queueMode: "collect",
+            queueDebounceMs: 1_500,
+            queueCap: 3,
+            queueDrop: "summarize",
+          },
+        },
+      ],
+    };
+    params.sessionStore = { [params.sessionKey]: params.sessionEntry };
+
+    await handleSessionCommand(params, true);
+
+    expect(params.sessionEntry.sessionId).toBe("session-old");
+    expect(params.sessionEntry.sendPolicy).toBe("allow");
+    expect(params.sessionEntry.queueMode).toBe("collect");
+    expect(params.sessionEntry.queueDebounceMs).toBe(1_500);
+    expect(params.sessionEntry.queueCap).toBe(3);
+    expect(params.sessionEntry.queueDrop).toBe("summarize");
+    expect(params.sessionEntry.sessionHistory).toEqual([
+      expect.objectContaining({
+        sessionId: "session-current",
+        metadata: expect.objectContaining({
+          sendPolicy: "deny",
+          queueMode: "interrupt",
+          queueDebounceMs: 250,
+          queueCap: 9,
+          queueDrop: "old",
+        }),
+      }),
+    ]);
+
+    await handleSessionCommand(params, true);
+
+    expect(params.sessionEntry.sessionId).toBe("session-current");
+    expect(params.sessionEntry.sendPolicy).toBe("deny");
+    expect(params.sessionEntry.queueMode).toBe("interrupt");
+    expect(params.sessionEntry.queueDebounceMs).toBe(250);
+    expect(params.sessionEntry.queueCap).toBe(9);
+    expect(params.sessionEntry.queueDrop).toBe("old");
   });
 
   it("uses history item sessionFile for previews and evicted transcript archiving", async () => {
