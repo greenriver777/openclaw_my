@@ -15334,7 +15334,7 @@
         "network"
       ],
       "label": "Feishu",
-      "help": "飞书/Lark enterprise messaging with doc/wiki/drive tools.",
+      "help": "\u98de\u4e66/Lark enterprise messaging with doc/wiki/drive tools.",
       "hasChildren": true
     },
     {
@@ -31236,7 +31236,7 @@
         "network"
       ],
       "label": "Telegram",
-      "help": "simplest way to get started — register a bot with @BotFather and get going.",
+      "help": "simplest way to get started \u2014 register a bot with @BotFather and get going.",
       "hasChildren": true
     },
     {
@@ -43946,7 +43946,7 @@
         "advanced"
       ],
       "label": "Queue Mode by Channel",
-      "help": "Per-channel queue mode overrides keyed by provider id (for example telegram, discord, slack). Use this when one channel’s traffic pattern needs different queue behavior than global defaults.",
+      "help": "Per-channel queue mode overrides keyed by provider id (for example telegram, discord, slack). Use this when one channel\u2019s traffic pattern needs different queue behavior than global defaults.",
       "hasChildren": true
     },
     {
@@ -44168,7 +44168,7 @@
         "advanced"
       ],
       "label": "Status Reactions",
-      "help": "Lifecycle status reactions that update the emoji on the trigger message as the agent progresses (queued → thinking → tool → done/error).",
+      "help": "Lifecycle status reactions that update the emoji on the trigger message as the agent progresses (queued \u2192 thinking \u2192 tool \u2192 done/error).",
       "hasChildren": true
     },
     {
@@ -44364,7 +44364,7 @@
         "advanced"
       ],
       "label": "Suppress Tool Error Warnings",
-      "help": "When true, suppress ⚠️ tool-error warnings from being shown to the user. The agent already sees errors in context and can retry. Default: false.",
+      "help": "When true, suppress \u26a0\ufe0f tool-error warnings from being shown to the user. The agent already sees errors in context and can retry. Default: false.",
       "hasChildren": false
     },
     {
@@ -54229,6 +54229,127 @@
       "hasChildren": false
     },
     {
+      "path": "plugins.entries.sambanova",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@openclaw/sambanova-provider",
+      "help": "OpenClaw SambaNova provider plugin (plugin: sambanova)",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.sambanova.config",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@openclaw/sambanova-provider Config",
+      "help": "Plugin-defined config payload for sambanova.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.sambanova.enabled",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Enable @openclaw/sambanova-provider",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.sambanova.hooks",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Hook Policy",
+      "help": "Per-plugin typed hook policy controls for core-enforced safety gates. Use this to constrain high-impact hook categories without disabling the entire plugin.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.sambanova.hooks.allowPromptInjection",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Prompt Injection Hooks",
+      "help": "Controls whether this plugin may mutate prompts through typed hooks. Set false to block `before_prompt_build` and ignore prompt-mutating fields from legacy `before_agent_start`, while preserving legacy `modelOverride` and `providerOverride` behavior.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.sambanova.subagent",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Subagent Policy",
+      "help": "Per-plugin subagent runtime controls for model override trust and allowlists. Keep this unset unless a plugin must explicitly steer subagent model selection.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.sambanova.subagent.allowedModels",
+      "kind": "plugin",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Plugin Subagent Allowed Models",
+      "help": "Allowed override targets for trusted plugin subagent runs as canonical \"provider/model\" refs. Use \"*\" only when you intentionally allow any model.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.sambanova.subagent.allowedModels.*",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.sambanova.subagent.allowModelOverride",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Plugin Subagent Model Override",
+      "help": "Explicitly allows this plugin to request provider/model overrides in background subagent runs. Keep false unless the plugin is trusted to steer model selection.",
+      "hasChildren": false
+    },
+    {
       "path": "plugins.entries.sglang",
       "kind": "plugin",
       "type": "object",
@@ -61864,7 +61985,7 @@
         "tools"
       ],
       "label": "Transcript Echo Format",
-      "help": "Format string for the echoed transcript message. Use `{transcript}` as a placeholder for the transcribed text. Default: '📝 \"{transcript}\"'.",
+      "help": "Format string for the echoed transcript message. Use `{transcript}` as a placeholder for the transcribed text. Default: '\ud83d\udcdd \"{transcript}\"'.",
       "hasChildren": false
     },
     {
