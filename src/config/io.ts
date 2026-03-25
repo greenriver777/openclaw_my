@@ -1917,6 +1917,8 @@ let configCache: {
 let runtimeConfigSnapshot: OpenClawConfig | null = null;
 let runtimeConfigSourceSnapshot: OpenClawConfig | null = null;
 let runtimeConfigSnapshotRefreshHandler: RuntimeConfigSnapshotRefreshHandler | null = null;
+let runtimeConfigSnapshotRefreshState: "idle" | "pending" | "failed" = "idle";
+let runtimeConfigSnapshotFailedBrowserConfigJson: string | null = null;
 
 function resolveConfigCacheMs(env: NodeJS.ProcessEnv): number {
   const raw = env.OPENCLAW_CONFIG_CACHE_MS?.trim();
@@ -1950,17 +1952,29 @@ export function setRuntimeConfigSnapshot(
 ): void {
   runtimeConfigSnapshot = config;
   runtimeConfigSourceSnapshot = sourceConfig ?? null;
+  runtimeConfigSnapshotRefreshState = "idle";
+  runtimeConfigSnapshotFailedBrowserConfigJson = null;
   clearConfigCache();
 }
 
 export function clearRuntimeConfigSnapshot(): void {
   runtimeConfigSnapshot = null;
   runtimeConfigSourceSnapshot = null;
+  runtimeConfigSnapshotRefreshState = "idle";
+  runtimeConfigSnapshotFailedBrowserConfigJson = null;
   clearConfigCache();
 }
 
 export function getRuntimeConfigSnapshot(): OpenClawConfig | null {
   return runtimeConfigSnapshot;
+}
+
+export function getRuntimeConfigSnapshotRefreshState(): "idle" | "pending" | "failed" {
+  return runtimeConfigSnapshotRefreshState;
+}
+
+export function getRuntimeConfigSnapshotFailedBrowserConfigJson(): string | null {
+  return runtimeConfigSnapshotFailedBrowserConfigJson;
 }
 
 export function getRuntimeConfigSourceSnapshot(): OpenClawConfig | null {
@@ -2023,6 +2037,10 @@ export function setRuntimeConfigSnapshotRefreshHandler(
   refreshHandler: RuntimeConfigSnapshotRefreshHandler | null,
 ): void {
   runtimeConfigSnapshotRefreshHandler = refreshHandler;
+  if (!refreshHandler) {
+    runtimeConfigSnapshotRefreshState = "idle";
+    runtimeConfigSnapshotFailedBrowserConfigJson = null;
+  }
 }
 
 export function loadConfig(): OpenClawConfig {
@@ -2087,12 +2105,23 @@ export async function writeConfigFile(
   // succeeds, so concurrent readers do not observe unresolved SecretRefs mid-refresh.
   const refreshHandler = runtimeConfigSnapshotRefreshHandler;
   if (refreshHandler) {
+    runtimeConfigSnapshotRefreshState = "pending";
+    runtimeConfigSnapshotFailedBrowserConfigJson = null;
     try {
       const refreshed = await refreshHandler.refresh({ sourceConfig: nextCfg });
       if (refreshed) {
         return;
       }
+      runtimeConfigSnapshotRefreshState = "idle";
     } catch (error) {
+      runtimeConfigSnapshotRefreshState = "failed";
+      try {
+        runtimeConfigSnapshotFailedBrowserConfigJson = JSON.stringify(
+          io.loadConfig().browser ?? null,
+        );
+      } catch {
+        runtimeConfigSnapshotFailedBrowserConfigJson = JSON.stringify(nextCfg.browser ?? null);
+      }
       try {
         refreshHandler.clearOnRefreshFailure?.();
       } catch {
@@ -2114,6 +2143,8 @@ export async function writeConfigFile(
   }
   if (hadRuntimeSnapshot) {
     clearRuntimeConfigSnapshot();
+    runtimeConfigSnapshotRefreshState = "idle";
+    runtimeConfigSnapshotFailedBrowserConfigJson = null;
   }
   // When we had no runtime snapshot, keep callers reading from disk/cache so external/manual
   // edits to openclaw.json remain visible (no stale snapshot).

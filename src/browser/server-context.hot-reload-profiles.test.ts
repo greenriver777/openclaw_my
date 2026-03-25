@@ -2,30 +2,57 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BrowserServerState } from "./server-context.types.js";
 
 let cfgProfiles: Record<string, { cdpPort?: number; cdpUrl?: string; color?: string }> = {};
+let cfgExecutablePath: string | undefined;
+let cfgHeadless = true;
+let cfgNoSandbox = false;
+let cfgCdpUrl: string | undefined;
+let cfgDefaultProfile = "openclaw";
+let cfgGatewayPort: number | undefined;
+let runtimeConfigSnapshot: ReturnType<typeof buildConfig> | null = null;
+let runtimeRefreshState: "idle" | "pending" | "failed" = "idle";
+let runtimeFailedBrowserConfigJson: string | null = null;
+let diskConfigError: Error | null = null;
+let diskConfigEnvMutation: {
+  key: string;
+  value: string;
+} | null = null;
 
 // Simulate module-level cache behavior
 let cachedConfig: ReturnType<typeof buildConfig> | null = null;
 
 function buildConfig() {
   return {
+    gateway: cfgGatewayPort ? { port: cfgGatewayPort } : undefined,
     browser: {
       enabled: true,
       color: "#FF4500",
-      headless: true,
-      defaultProfile: "openclaw",
+      headless: cfgHeadless,
+      noSandbox: cfgNoSandbox,
+      cdpUrl: cfgCdpUrl,
+      executablePath: cfgExecutablePath,
+      defaultProfile: cfgDefaultProfile,
       profiles: { ...cfgProfiles },
     },
   };
 }
 
 vi.mock("../config/config.js", () => ({
-  createConfigIO: () => ({
+  createConfigIO: (overrides?: { env?: NodeJS.ProcessEnv }) => ({
     loadConfig: () => {
+      if (diskConfigError) {
+        throw diskConfigError;
+      }
+      if (diskConfigEnvMutation) {
+        const targetEnv = overrides?.env ?? process.env;
+        targetEnv[diskConfigEnvMutation.key] = diskConfigEnvMutation.value;
+      }
       // Always return fresh config for createConfigIO to simulate fresh disk read
       return buildConfig();
     },
   }),
-  getRuntimeConfigSnapshot: () => null,
+  getRuntimeConfigSnapshot: () => runtimeConfigSnapshot,
+  getRuntimeConfigSnapshotFailedBrowserConfigJson: () => runtimeFailedBrowserConfigJson,
+  getRuntimeConfigSnapshotRefreshState: () => runtimeRefreshState,
   loadConfig: () => {
     // simulate stale loadConfig that doesn't see updates unless cache cleared
     if (!cachedConfig) {
@@ -38,6 +65,7 @@ vi.mock("../config/config.js", () => ({
 
 describe("server-context hot-reload profiles", () => {
   let loadConfig: typeof import("../config/config.js").loadConfig;
+  let createBrowserRouteContext: typeof import("./server-context.js").createBrowserRouteContext;
   let resolveBrowserConfig: typeof import("./config.js").resolveBrowserConfig;
   let resolveProfile: typeof import("./config.js").resolveProfile;
   let refreshResolvedBrowserConfigFromDisk: typeof import("./resolved-config-refresh.js").refreshResolvedBrowserConfigFromDisk;
@@ -46,6 +74,7 @@ describe("server-context hot-reload profiles", () => {
   beforeEach(async () => {
     vi.resetModules();
     ({ loadConfig } = await import("../config/config.js"));
+    ({ createBrowserRouteContext } = await import("./server-context.js"));
     ({ resolveBrowserConfig, resolveProfile } = await import("./config.js"));
     ({ refreshResolvedBrowserConfigFromDisk, resolveBrowserProfileWithHotReload } =
       await import("./resolved-config-refresh.js"));
@@ -53,6 +82,17 @@ describe("server-context hot-reload profiles", () => {
     cfgProfiles = {
       openclaw: { cdpPort: 18800, color: "#FF4500" },
     };
+    cfgExecutablePath = undefined;
+    cfgHeadless = true;
+    cfgNoSandbox = false;
+    cfgCdpUrl = undefined;
+    cfgDefaultProfile = "openclaw";
+    cfgGatewayPort = undefined;
+    runtimeConfigSnapshot = null;
+    runtimeRefreshState = "idle";
+    runtimeFailedBrowserConfigJson = null;
+    diskConfigError = null;
+    diskConfigEnvMutation = null;
     cachedConfig = null; // Clear simulated cache
   });
 
@@ -148,6 +188,39 @@ describe("server-context hot-reload profiles", () => {
     expect(state.resolved.profiles.openclaw?.cdpPort).toBe(19999);
   });
 
+  it("forProfile without an explicit name reselects the refreshed default profile", async () => {
+    cfgDefaultProfile = "legacy";
+    cfgProfiles = {
+      legacy: { cdpPort: 18800, color: "#8844FF" },
+    };
+    const cfg = loadConfig();
+    const resolved = resolveBrowserConfig(cfg.browser, cfg);
+    const state = {
+      server: null,
+      port: 18791,
+      resolved,
+      profiles: new Map(),
+    };
+
+    cfgDefaultProfile = "desktop";
+    cfgProfiles = {
+      desktop: { cdpPort: 19999, color: "#0066CC" },
+    };
+    cachedConfig = null;
+
+    const ctx = createBrowserRouteContext({
+      getState: () => state,
+      refreshConfigFromDisk: true,
+    });
+
+    const profile = ctx.forProfile().profile;
+    expect(profile.name).toBe("desktop");
+    expect(profile.cdpPort).toBe(19999);
+    expect(state.resolved.defaultProfile).toBe("desktop");
+    expect(state.resolved.profiles.legacy).toBeUndefined();
+    expect(state.resolved.profiles.desktop).toBeDefined();
+  });
+
   it("listProfiles refreshes config before enumerating profiles", async () => {
     const cfg = loadConfig();
     const resolved = resolveBrowserConfig(cfg.browser, cfg);
@@ -205,5 +278,293 @@ describe("server-context hot-reload profiles", () => {
     expect(runtime?.profile.cdpPort).toBe(19999);
     expect(runtime?.lastTargetId).toBeNull();
     expect(runtime?.reconcile?.reason).toContain("cdpPort");
+  });
+
+  it("bypasses stale runtime snapshots so browser route state picks up fresh disk config", async () => {
+    const cfg = loadConfig();
+    const resolved = resolveBrowserConfig(cfg.browser, cfg);
+    const state = {
+      server: null,
+      port: 18791,
+      resolved,
+      profiles: new Map(),
+    };
+
+    runtimeConfigSnapshot = buildConfig();
+    cfgProfiles.openclaw = { cdpPort: 19999, color: "#FF4500" };
+    cfgExecutablePath = "/opt/google/chrome/google-chrome";
+    cfgHeadless = false;
+    cfgNoSandbox = true;
+    cfgDefaultProfile = "desktop";
+    cfgProfiles.desktop = { cdpPort: 19998, color: "#0066CC" };
+
+    refreshResolvedBrowserConfigFromDisk({
+      current: state,
+      refreshConfigFromDisk: true,
+      mode: "cached",
+    });
+
+    expect(state.resolved.profiles.openclaw?.cdpPort).toBe(19999);
+    expect(state.resolved.executablePath).toBe("/opt/google/chrome/google-chrome");
+    expect(state.resolved.headless).toBe(false);
+    expect(state.resolved.noSandbox).toBe(true);
+    expect(state.resolved.defaultProfile).toBe("desktop");
+  });
+
+  it("keeps runtime-derived defaults stable while hot-reloading browser config from disk", async () => {
+    cfgGatewayPort = 4000;
+    const cfg = loadConfig();
+    const resolved = resolveBrowserConfig(cfg.browser, cfg);
+    const previousControlPort = resolved.controlPort;
+    const previousCdpPortRangeStart = resolved.cdpPortRangeStart;
+    const state = {
+      server: null,
+      port: 18791,
+      resolved,
+      profiles: new Map(),
+    };
+
+    runtimeConfigSnapshot = buildConfig();
+
+    cfgGatewayPort = 5000;
+    cfgExecutablePath = "/opt/google/chrome/google-chrome";
+    cfgHeadless = false;
+    cfgNoSandbox = true;
+
+    refreshResolvedBrowserConfigFromDisk({
+      current: state,
+      refreshConfigFromDisk: true,
+      mode: "cached",
+    });
+
+    expect(state.resolved.controlPort).toBe(previousControlPort);
+    expect(state.resolved.cdpPortRangeStart).toBe(previousCdpPortRangeStart);
+    expect(state.resolved.executablePath).toBe("/opt/google/chrome/google-chrome");
+    expect(state.resolved.headless).toBe(false);
+    expect(state.resolved.noSandbox).toBe(true);
+  });
+
+  it.each(["pending", "failed"] as const)(
+    "preserves the last-known-good runtime browser config while refresh is %s",
+    async (refreshState) => {
+      const cfg = loadConfig();
+      const resolved = resolveBrowserConfig(cfg.browser, cfg);
+      const state = {
+        server: null,
+        port: 18791,
+        resolved,
+        profiles: new Map(),
+      };
+
+      runtimeConfigSnapshot = buildConfig();
+      runtimeRefreshState = refreshState;
+
+      cfgExecutablePath = "/opt/google/chrome/google-chrome";
+      cfgHeadless = false;
+      cfgNoSandbox = true;
+      runtimeFailedBrowserConfigJson =
+        refreshState === "failed" ? JSON.stringify(buildConfig().browser ?? null) : null;
+
+      refreshResolvedBrowserConfigFromDisk({
+        current: state,
+        refreshConfigFromDisk: true,
+        mode: "cached",
+      });
+
+      expect(state.resolved.executablePath).toBeUndefined();
+      expect(state.resolved.headless).toBe(true);
+      expect(state.resolved.noSandbox).toBe(false);
+    },
+  );
+
+  it("allows later browser-only edits through after an earlier refresh failure", async () => {
+    const cfg = loadConfig();
+    const resolved = resolveBrowserConfig(cfg.browser, cfg);
+    const state = {
+      server: null,
+      port: 18791,
+      resolved,
+      profiles: new Map(),
+    };
+
+    runtimeConfigSnapshot = buildConfig();
+
+    cfgExecutablePath = "/first/failed/browser";
+    cfgHeadless = false;
+    runtimeRefreshState = "failed";
+    runtimeFailedBrowserConfigJson = JSON.stringify(buildConfig().browser ?? null);
+
+    cfgExecutablePath = "/second/browser/edit";
+    cfgNoSandbox = true;
+
+    refreshResolvedBrowserConfigFromDisk({
+      current: state,
+      refreshConfigFromDisk: true,
+      mode: "cached",
+    });
+
+    expect(state.resolved.executablePath).toBe("/second/browser/edit");
+    expect(state.resolved.headless).toBe(false);
+    expect(state.resolved.noSandbox).toBe(true);
+  });
+
+  it("falls back to the runtime snapshot when disk config is temporarily invalid", async () => {
+    const cfg = loadConfig();
+    const resolved = resolveBrowserConfig(cfg.browser, cfg);
+    const state = {
+      server: null,
+      port: 18791,
+      resolved,
+      profiles: new Map(),
+    };
+
+    runtimeConfigSnapshot = buildConfig();
+    diskConfigError = new Error("invalid config");
+
+    refreshResolvedBrowserConfigFromDisk({
+      current: state,
+      refreshConfigFromDisk: true,
+      mode: "cached",
+    });
+
+    expect(state.resolved.executablePath).toBeUndefined();
+    expect(state.resolved.headless).toBe(true);
+    expect(state.resolved.noSandbox).toBe(false);
+    expect(state.resolved.defaultProfile).toBe("openclaw");
+  });
+
+  it("preserves the last hot-reloaded browser state when disk config later becomes invalid", async () => {
+    const cfg = loadConfig();
+    const resolved = resolveBrowserConfig(cfg.browser, cfg);
+    const state = {
+      server: null,
+      port: 18791,
+      resolved,
+      profiles: new Map(),
+    };
+
+    runtimeConfigSnapshot = buildConfig();
+
+    cfgExecutablePath = "/opt/google/chrome/google-chrome";
+    cfgHeadless = false;
+    cfgNoSandbox = true;
+    cfgDefaultProfile = "desktop";
+    cfgProfiles.desktop = { cdpPort: 19999, color: "#0066CC" };
+
+    refreshResolvedBrowserConfigFromDisk({
+      current: state,
+      refreshConfigFromDisk: true,
+      mode: "cached",
+    });
+
+    expect(state.resolved.executablePath).toBe("/opt/google/chrome/google-chrome");
+    expect(state.resolved.headless).toBe(false);
+    expect(state.resolved.noSandbox).toBe(true);
+    expect(state.resolved.defaultProfile).toBe("desktop");
+
+    diskConfigError = new Error("invalid config");
+
+    refreshResolvedBrowserConfigFromDisk({
+      current: state,
+      refreshConfigFromDisk: true,
+      mode: "cached",
+    });
+
+    expect(state.resolved.executablePath).toBe("/opt/google/chrome/google-chrome");
+    expect(state.resolved.headless).toBe(false);
+    expect(state.resolved.noSandbox).toBe(true);
+    expect(state.resolved.defaultProfile).toBe("desktop");
+  });
+
+  it("preserves the last hot-reloaded browser state when browser config resolution throws", async () => {
+    const cfg = loadConfig();
+    const resolved = resolveBrowserConfig(cfg.browser, cfg);
+    const state = {
+      server: null,
+      port: 18791,
+      resolved,
+      profiles: new Map(),
+    };
+
+    runtimeConfigSnapshot = buildConfig();
+
+    cfgExecutablePath = "/opt/google/chrome/google-chrome";
+    cfgHeadless = false;
+    cfgNoSandbox = true;
+    cfgDefaultProfile = "desktop";
+    cfgProfiles.desktop = { cdpUrl: "http://127.0.0.1:9222", color: "#0066CC" };
+
+    refreshResolvedBrowserConfigFromDisk({
+      current: state,
+      refreshConfigFromDisk: true,
+      mode: "cached",
+    });
+
+    expect(state.resolved.executablePath).toBe("/opt/google/chrome/google-chrome");
+    expect(state.resolved.headless).toBe(false);
+    expect(state.resolved.noSandbox).toBe(true);
+    expect(state.resolved.defaultProfile).toBe("desktop");
+    expect(state.resolved.profiles.desktop?.cdpUrl).toBe("http://127.0.0.1:9222");
+
+    cfgCdpUrl = "ftp://bad";
+
+    refreshResolvedBrowserConfigFromDisk({
+      current: state,
+      refreshConfigFromDisk: true,
+      mode: "cached",
+    });
+
+    expect(state.resolved.executablePath).toBe("/opt/google/chrome/google-chrome");
+    expect(state.resolved.headless).toBe(false);
+    expect(state.resolved.noSandbox).toBe(true);
+    expect(state.resolved.defaultProfile).toBe("desktop");
+    expect(state.resolved.profiles.desktop?.cdpUrl).toBe("http://127.0.0.1:9222");
+  });
+
+  it("does not mutate process.env from browser-route disk config reads", async () => {
+    const envKey = "OPENCLAW_BROWSER_ROUTE_ENV_TEST";
+    delete process.env[envKey];
+    diskConfigEnvMutation = { key: envKey, value: "from-disk-config" };
+
+    const cfg = loadConfig();
+    const resolved = resolveBrowserConfig(cfg.browser, cfg);
+    const state = {
+      server: null,
+      port: 18791,
+      resolved,
+      profiles: new Map(),
+    };
+
+    runtimeConfigSnapshot = buildConfig();
+    runtimeRefreshState = "pending";
+
+    refreshResolvedBrowserConfigFromDisk({
+      current: state,
+      refreshConfigFromDisk: true,
+      mode: "cached",
+    });
+
+    expect(process.env[envKey]).toBeUndefined();
+  });
+
+  it("still throws disk config errors when no runtime snapshot is active", async () => {
+    const cfg = loadConfig();
+    const resolved = resolveBrowserConfig(cfg.browser, cfg);
+    const state = {
+      server: null,
+      port: 18791,
+      resolved,
+      profiles: new Map(),
+    };
+
+    diskConfigError = new Error("invalid config");
+
+    expect(() =>
+      refreshResolvedBrowserConfigFromDisk({
+        current: state,
+        refreshConfigFromDisk: true,
+        mode: "cached",
+      }),
+    ).toThrow("invalid config");
   });
 });

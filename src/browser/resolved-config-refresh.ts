@@ -1,6 +1,18 @@
-import { createConfigIO, getRuntimeConfigSnapshot } from "../config/config.js";
+import {
+  createConfigIO,
+  getRuntimeConfigSnapshot,
+  getRuntimeConfigSnapshotFailedBrowserConfigJson,
+  getRuntimeConfigSnapshotRefreshState,
+} from "../config/config.js";
+import type { OpenClawConfig } from "../config/config.js";
 import { resolveBrowserConfig, resolveProfile, type ResolvedBrowserProfile } from "./config.js";
 import type { BrowserServerState } from "./server-context.types.js";
+
+function loadDiskConfigForBrowserRouteHotReload(): OpenClawConfig {
+  // Browser-route hot reload should not let read-time config.env application mutate the
+  // live process environment before a runtime snapshot refresh has successfully activated.
+  return createConfigIO({ env: { ...process.env } }).loadConfig();
+}
 
 function changedProfileInvariants(
   current: ResolvedBrowserProfile,
@@ -64,6 +76,27 @@ function applyResolvedConfig(
   }
 }
 
+function shouldMergeDiskBrowserConfig(params: {
+  runtimeCfg: OpenClawConfig | null;
+  refreshState: "idle" | "pending" | "failed";
+  diskCfg: OpenClawConfig;
+}): boolean {
+  if (!params.runtimeCfg) {
+    return false;
+  }
+  if (params.refreshState === "idle") {
+    return true;
+  }
+  if (params.refreshState === "pending") {
+    return false;
+  }
+  const failedBrowserConfigJson = getRuntimeConfigSnapshotFailedBrowserConfigJson();
+  if (!failedBrowserConfigJson) {
+    return false;
+  }
+  return JSON.stringify(params.diskCfg.browser ?? null) !== failedBrowserConfigJson;
+}
+
 export function refreshResolvedBrowserConfigFromDisk(params: {
   current: BrowserServerState;
   refreshConfigFromDisk: boolean;
@@ -73,12 +106,32 @@ export function refreshResolvedBrowserConfigFromDisk(params: {
     return;
   }
 
-  // Route-level browser config hot reload should observe on-disk changes immediately.
-  // The shared loadConfig() helper may return a cached snapshot for the configured TTL,
-  // which can leave request-time browser guards stale (for example evaluateEnabled).
-  const cfg = getRuntimeConfigSnapshot() ?? createConfigIO().loadConfig();
-  const freshResolved = resolveBrowserConfig(cfg.browser, cfg);
-  applyResolvedConfig(params.current, freshResolved);
+  // Route-level browser config hot reload should pick up the latest on-disk browser settings
+  // without bypassing the active runtime snapshot for unrelated root config. This keeps
+  // browser.* edits visible to routes while still honoring runtime-snapshot safety for
+  // derived defaults that depend on non-browser config like gateway.port.
+  const runtimeCfg = getRuntimeConfigSnapshot();
+  const refreshState = getRuntimeConfigSnapshotRefreshState();
+  let diskCfg: OpenClawConfig;
+  try {
+    diskCfg = loadDiskConfigForBrowserRouteHotReload();
+  } catch (error) {
+    if (!runtimeCfg) {
+      throw error;
+    }
+    return;
+  }
+  const cfg = shouldMergeDiskBrowserConfig({ runtimeCfg, refreshState, diskCfg })
+    ? { ...runtimeCfg!, browser: diskCfg.browser }
+    : (runtimeCfg ?? diskCfg);
+  try {
+    const freshResolved = resolveBrowserConfig(cfg.browser, cfg);
+    applyResolvedConfig(params.current, freshResolved);
+  } catch (error) {
+    if (!runtimeCfg) {
+      throw error;
+    }
+  }
 }
 
 export function resolveBrowserProfileWithHotReload(params: {
