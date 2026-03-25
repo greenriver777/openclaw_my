@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import os from "node:os";
+import path from "node:path";
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import {
   createAgentSession,
@@ -18,7 +19,11 @@ import {
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
 import { getMachineDisplayName } from "../../infra/machine-name.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { createEpisodeEncoder } from "../../memory/episodic/encoder.js";
+import { EpisodicStore } from "../../memory/episodic/store.js";
 import { getMemorySearchManager } from "../../memory/index.js";
+import { buildSessionEntry } from "../../memory/session-files.js";
 import { resolveSignalReactionLevel } from "../../plugin-sdk/signal.js";
 import {
   resolveTelegramInlineButtonsScope,
@@ -34,7 +39,7 @@ import { resolveUserPath } from "../../utils.js";
 import { normalizeMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
 import { resolveOpenClawAgentDir } from "../agent-paths.js";
-import { resolveSessionAgentId, resolveSessionAgentIds } from "../agent-scope.js";
+import { resolveAgentDir, resolveSessionAgentId, resolveSessionAgentIds } from "../agent-scope.js";
 import type { ExecElevatedDefaults } from "../bash-tools.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-files.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../channel-tools.js";
@@ -97,6 +102,8 @@ import {
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "./history.js";
 import { resolveGlobalLane, resolveSessionLane } from "./lanes.js";
 import { log } from "./logger.js";
+
+const memLog = createSubsystemLogger("memory");
 import { buildEmbeddedMessageActionDiscoveryInput } from "./message-action-discovery-input.js";
 import { buildModelAliasLines, resolveModelAsync } from "./model.js";
 import { buildEmbeddedSandboxInfo } from "./sandbox-info.js";
@@ -369,6 +376,65 @@ function syncPostCompactionSessionMemory(params: {
   return Promise.resolve();
 }
 
+async function runPostCompactionEpisodicEncoding(params: {
+  config: OpenClawConfig;
+  agentId: string;
+  sessionFile: string;
+}): Promise<void> {
+  const memSearch = resolveMemorySearchConfig(params.config, params.agentId);
+  // Type-cast to access episodic field added in types.tools.ts
+  const episodicCfg = (
+    memSearch as { episodic?: { enabled?: boolean; minConversationTurns?: number } } | null
+  )?.episodic;
+  if (!episodicCfg?.enabled) {
+    return;
+  }
+
+  const entry = await buildSessionEntry(params.sessionFile);
+  if (!entry || !entry.content.trim()) {
+    return;
+  }
+
+  // Check minimum turns (each "User:" or "Assistant:" prefix is a turn)
+  const minTurns = episodicCfg.minConversationTurns ?? 3;
+  const turnCount = (entry.content.match(/^(User|Assistant):/gm) ?? []).length;
+  if (turnCount < minTurns) {
+    return;
+  }
+
+  const encoder = createEpisodeEncoder(params.config, params.agentId);
+  const episodes = await encoder.encode(entry.content, params.agentId);
+  if (episodes.length === 0) {
+    return;
+  }
+
+  const agentBaseDir = resolveAgentDir(params.config, params.agentId);
+  const dbPath = path.join(agentBaseDir, "episodic", "episodes.db");
+  const store = new EpisodicStore(dbPath);
+  try {
+    const sessionKey = path.basename(params.sessionFile, ".jsonl");
+    for (const ep of episodes) {
+      store.create({
+        agent_id: params.agentId,
+        session_key: sessionKey,
+        created_at: new Date().toISOString(),
+        summary: ep.summary,
+        details: ep.details,
+        participants: ep.participants,
+        importance: ep.importance,
+        emotional_valence: ep.emotional_valence,
+        emotional_arousal: ep.emotional_arousal,
+        topic_tags: ep.topic_tags,
+      });
+    }
+    memLog.info(
+      `episodic: stored ${episodes.length} episode(s) from ${path.basename(params.sessionFile)}`,
+    );
+  } finally {
+    store.close();
+  }
+}
+
 async function runPostCompactionSideEffects(params: {
   config?: OpenClawConfig;
   sessionKey?: string;
@@ -385,6 +451,22 @@ async function runPostCompactionSideEffects(params: {
     sessionFile,
     mode: resolvePostCompactionIndexSyncMode(params.config),
   });
+  // Episodic memory encoding — runs after session memory sync, never breaks main flow
+  if (params.config) {
+    const agentId = resolveSessionAgentId({
+      sessionKey: params.sessionKey,
+      config: params.config,
+    });
+    try {
+      await runPostCompactionEpisodicEncoding({
+        config: params.config,
+        agentId,
+        sessionFile,
+      });
+    } catch (err) {
+      memLog.warn(`episodic encoding skipped (post-compaction): ${String(err)}`);
+    }
+  }
 }
 
 type CompactionHookRunner = {
