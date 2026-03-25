@@ -223,6 +223,7 @@ describe("xai plugin", () => {
     await expect(
       provider.generateImage({
         provider: "xai-images",
+        model: "grok-imagine-image",
         prompt: "A neon city skyline.",
         cfg: {
           models: {
