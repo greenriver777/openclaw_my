@@ -14,61 +14,63 @@ afterEach(() => {
 });
 
 describe("resolveSystemBin", () => {
-  it("resolves a binary found in /usr/bin", () => {
-    executables.add("/usr/bin/ffmpeg");
-    expect(resolveSystemBin("ffmpeg")).toBe("/usr/bin/ffmpeg");
-  });
-
-  it("does NOT resolve a binary found in /usr/local/bin with strict trust", () => {
-    executables.add("/usr/local/bin/openssl");
-    expect(resolveSystemBin("openssl")).toBeNull();
-    expect(resolveSystemBin("openssl", { trust: "strict" })).toBeNull();
-  });
-
-  it("does NOT resolve a binary found in /opt/homebrew/bin with strict trust", () => {
-    executables.add("/opt/homebrew/bin/ffmpeg");
-    expect(resolveSystemBin("ffmpeg")).toBeNull();
-    expect(resolveSystemBin("ffmpeg", { trust: "strict" })).toBeNull();
-  });
-
   it("returns null when binary is not in any trusted directory", () => {
     expect(resolveSystemBin("nonexistent")).toBeNull();
   });
 
-  it("does NOT resolve a binary from a user-writable directory like ~/.local/bin", () => {
-    executables.add("/home/testuser/.local/bin/ffmpeg");
-    expect(resolveSystemBin("ffmpeg")).toBeNull();
-  });
+  if (process.platform !== "win32") {
+    it("resolves a binary found in /usr/bin", () => {
+      executables.add("/usr/bin/ffmpeg");
+      expect(resolveSystemBin("ffmpeg")).toBe("/usr/bin/ffmpeg");
+    });
 
-  it("prefers /usr/bin over /usr/local/bin (first match wins)", () => {
-    executables.add("/usr/bin/openssl");
-    executables.add("/usr/local/bin/openssl");
-    expect(resolveSystemBin("openssl")).toBe("/usr/bin/openssl");
-  });
+    it("does NOT resolve a binary found in /usr/local/bin with strict trust", () => {
+      executables.add("/usr/local/bin/openssl");
+      expect(resolveSystemBin("openssl")).toBeNull();
+      expect(resolveSystemBin("openssl", { trust: "strict" })).toBeNull();
+    });
 
-  it("caches results across calls", () => {
-    executables.add("/usr/bin/ffmpeg");
-    expect(resolveSystemBin("ffmpeg")).toBe("/usr/bin/ffmpeg");
+    it("does NOT resolve a binary found in /opt/homebrew/bin with strict trust", () => {
+      executables.add("/opt/homebrew/bin/ffmpeg");
+      expect(resolveSystemBin("ffmpeg")).toBeNull();
+      expect(resolveSystemBin("ffmpeg", { trust: "strict" })).toBeNull();
+    });
 
-    executables.delete("/usr/bin/ffmpeg");
-    expect(resolveSystemBin("ffmpeg")).toBe("/usr/bin/ffmpeg");
-  });
+    it("does NOT resolve a binary from a user-writable directory like ~/.local/bin", () => {
+      executables.add("/home/testuser/.local/bin/ffmpeg");
+      expect(resolveSystemBin("ffmpeg")).toBeNull();
+    });
 
-  it("supports extraDirs for caller-specific paths", () => {
-    const customDir = "/custom/system/bin";
-    executables.add(`${customDir}/mytool`);
-    expect(resolveSystemBin("mytool", { extraDirs: [customDir] })).toBe(`${customDir}/mytool`);
-  });
+    it("prefers /usr/bin over /usr/local/bin (first match wins)", () => {
+      executables.add("/usr/bin/openssl");
+      executables.add("/usr/local/bin/openssl");
+      expect(resolveSystemBin("openssl")).toBe("/usr/bin/openssl");
+    });
 
-  it("extraDirs results do not poison the cache for callers without extraDirs", () => {
-    const untrustedDir = "/home/user/.local/bin";
-    executables.add(`${untrustedDir}/ffmpeg`);
+    it("caches results across calls", () => {
+      executables.add("/usr/bin/ffmpeg");
+      expect(resolveSystemBin("ffmpeg")).toBe("/usr/bin/ffmpeg");
 
-    expect(resolveSystemBin("ffmpeg", { extraDirs: [untrustedDir] })).toBe(
-      `${untrustedDir}/ffmpeg`,
-    );
-    expect(resolveSystemBin("ffmpeg")).toBeNull();
-  });
+      executables.delete("/usr/bin/ffmpeg");
+      expect(resolveSystemBin("ffmpeg")).toBe("/usr/bin/ffmpeg");
+    });
+
+    it("supports extraDirs for caller-specific paths", () => {
+      const customDir = "/custom/system/bin";
+      executables.add(`${customDir}/mytool`);
+      expect(resolveSystemBin("mytool", { extraDirs: [customDir] })).toBe(`${customDir}/mytool`);
+    });
+
+    it("extraDirs results do not poison the cache for callers without extraDirs", () => {
+      const untrustedDir = "/home/user/.local/bin";
+      executables.add(`${untrustedDir}/ffmpeg`);
+
+      expect(resolveSystemBin("ffmpeg", { extraDirs: [untrustedDir] })).toBe(
+        `${untrustedDir}/ffmpeg`,
+      );
+      expect(resolveSystemBin("ffmpeg")).toBeNull();
+    });
+  }
 
   if (process.platform === "darwin") {
     it("resolves a binary in /opt/homebrew/bin with standard trust on macOS", () => {
