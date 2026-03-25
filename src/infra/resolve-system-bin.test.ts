@@ -89,7 +89,7 @@ describe("trusted directory list", () => {
       expect(dirs).toContain("/nix/var/nix/profiles/default/bin");
     });
 
-    it("includes NIX_PROFILES entries when set", () => {
+    it("includes NIX_PROFILES entries under /nix/ or /run/current-system/", () => {
       const saved = process.env.NIX_PROFILES;
       try {
         process.env.NIX_PROFILES = "/nix/var/nix/profiles/default /run/current-system/sw";
@@ -97,6 +97,26 @@ describe("trusted directory list", () => {
         const dirs = _getTrustedDirs();
         expect(dirs).toContain("/nix/var/nix/profiles/default/bin");
         expect(dirs).toContain("/run/current-system/sw/bin");
+      } finally {
+        if (saved === undefined) {
+          delete process.env.NIX_PROFILES;
+        } else {
+          process.env.NIX_PROFILES = saved;
+        }
+        _resetResolveSystemBin();
+      }
+    });
+
+    it("rejects NIX_PROFILES entries outside trusted Nix prefixes", () => {
+      const saved = process.env.NIX_PROFILES;
+      try {
+        process.env.NIX_PROFILES =
+          "/tmp/evil /home/user/.nix-profile /nix/var/nix/profiles/default";
+        _resetResolveSystemBin((p: string) => executables.has(path.resolve(p)));
+        const dirs = _getTrustedDirs();
+        expect(dirs).not.toContain("/tmp/evil/bin");
+        expect(dirs).not.toContain("/home/user/.nix-profile/bin");
+        expect(dirs).toContain("/nix/var/nix/profiles/default/bin");
       } finally {
         if (saved === undefined) {
           delete process.env.NIX_PROFILES;

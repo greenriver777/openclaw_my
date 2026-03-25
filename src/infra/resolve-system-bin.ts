@@ -71,13 +71,15 @@ function buildUnixTrustedDirs(): readonly string[] {
     dirs.push("/opt/homebrew/bin");
   }
 
-  // NixOS / Nix package manager: binaries in /nix/store/<hash>-<pkg>/bin
-  // are exposed via profile symlinks. The store is immutable and root-owned.
+  // NixOS / Nix package manager: only trust profile paths under known
+  // root-owned Nix prefixes. NIX_PROFILES is env input and could be
+  // attacker-controlled, so arbitrary entries are rejected.
+  const NIX_TRUSTED_PREFIXES = ["/nix/", "/run/current-system/"];
   if (process.env.NIX_PROFILES) {
     for (const profile of process.env.NIX_PROFILES.split(" ")) {
-      const trimmed = profile.trim();
-      if (trimmed) {
-        dirs.push(path.join(trimmed, "bin"));
+      const resolved = path.resolve(profile.trim());
+      if (resolved && NIX_TRUSTED_PREFIXES.some((p) => resolved.startsWith(p))) {
+        dirs.push(path.join(resolved, "bin"));
       }
     }
   }
