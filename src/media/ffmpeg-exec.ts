@@ -1,5 +1,6 @@
 import { execFile, type ExecFileOptions } from "node:child_process";
 import { promisify } from "node:util";
+import { resolveSystemBin } from "../infra/resolve-system-bin.js";
 import {
   MEDIA_FFMPEG_MAX_BUFFER_BYTES,
   MEDIA_FFMPEG_TIMEOUT_MS,
@@ -23,9 +24,20 @@ function resolveExecOptions(
   };
 }
 
+function requireSystemBin(name: string): string {
+  const resolved = resolveSystemBin(name);
+  if (!resolved) {
+    throw new Error(
+      `${name} not found in trusted system directories. ` +
+        "Install it via your system package manager (e.g. brew install ffmpeg).",
+    );
+  }
+  return resolved;
+}
+
 export async function runFfprobe(args: string[], options?: MediaExecOptions): Promise<string> {
   const { stdout } = await execFileAsync(
-    "ffprobe",
+    requireSystemBin("ffprobe"),
     args,
     resolveExecOptions(MEDIA_FFPROBE_TIMEOUT_MS, options),
   );
@@ -34,7 +46,7 @@ export async function runFfprobe(args: string[], options?: MediaExecOptions): Pr
 
 export async function runFfmpeg(args: string[], options?: MediaExecOptions): Promise<string> {
   const { stdout } = await execFileAsync(
-    "ffmpeg",
+    requireSystemBin("ffmpeg"),
     args,
     resolveExecOptions(MEDIA_FFMPEG_TIMEOUT_MS, options),
   );

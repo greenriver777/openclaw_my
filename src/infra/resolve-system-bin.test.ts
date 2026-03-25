@@ -1,0 +1,133 @@
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { _getTrustedDirs, _resetResolveSystemBin, resolveSystemBin } from "./resolve-system-bin.js";
+
+let executables: Set<string>;
+
+beforeEach(() => {
+  executables = new Set<string>();
+  _resetResolveSystemBin((p: string) => executables.has(path.resolve(p)));
+});
+
+afterEach(() => {
+  _resetResolveSystemBin();
+});
+
+describe("resolveSystemBin", () => {
+  it("resolves a binary found in /usr/bin", () => {
+    executables.add("/usr/bin/ffmpeg");
+    expect(resolveSystemBin("ffmpeg")).toBe("/usr/bin/ffmpeg");
+  });
+
+  it("resolves a binary found in /usr/local/bin", () => {
+    executables.add("/usr/local/bin/openssl");
+    expect(resolveSystemBin("openssl")).toBe("/usr/local/bin/openssl");
+  });
+
+  it("returns null when binary is not in any trusted directory", () => {
+    expect(resolveSystemBin("nonexistent")).toBeNull();
+  });
+
+  it("does NOT resolve a binary from a user-writable directory like ~/.local/bin", () => {
+    executables.add("/home/testuser/.local/bin/ffmpeg");
+    expect(resolveSystemBin("ffmpeg")).toBeNull();
+  });
+
+  it("prefers /usr/bin over /usr/local/bin (first match wins)", () => {
+    executables.add("/usr/bin/openssl");
+    executables.add("/usr/local/bin/openssl");
+    expect(resolveSystemBin("openssl")).toBe("/usr/bin/openssl");
+  });
+
+  it("caches results across calls", () => {
+    executables.add("/usr/bin/ffmpeg");
+    expect(resolveSystemBin("ffmpeg")).toBe("/usr/bin/ffmpeg");
+
+    executables.delete("/usr/bin/ffmpeg");
+    expect(resolveSystemBin("ffmpeg")).toBe("/usr/bin/ffmpeg");
+  });
+
+  it("supports extraDirs for caller-specific paths", () => {
+    const customDir = "/custom/system/bin";
+    executables.add(`${customDir}/mytool`);
+    expect(resolveSystemBin("mytool", { extraDirs: [customDir] })).toBe(`${customDir}/mytool`);
+  });
+});
+
+describe("trusted directory list", () => {
+  it("never includes user-writable home directories", () => {
+    const dirs = _getTrustedDirs();
+    for (const dir of dirs) {
+      expect(dir, `${dir} should not be user-writable`).not.toMatch(/\.(local|bun|yarn)/);
+      expect(dir, `${dir} should not be a pnpm dir`).not.toContain("pnpm");
+    }
+  });
+
+  if (process.platform !== "win32") {
+    it("includes base Unix system directories", () => {
+      const dirs = _getTrustedDirs();
+      expect(dirs).toContain("/usr/bin");
+      expect(dirs).toContain("/bin");
+      expect(dirs).toContain("/usr/local/bin");
+      expect(dirs).toContain("/usr/sbin");
+      expect(dirs).toContain("/sbin");
+    });
+
+    it("includes default Nix profile paths", () => {
+      const dirs = _getTrustedDirs();
+      expect(dirs).toContain("/run/current-system/sw/bin");
+      expect(dirs).toContain("/nix/var/nix/profiles/default/bin");
+    });
+
+    it("includes NIX_PROFILES entries when set", () => {
+      const saved = process.env.NIX_PROFILES;
+      try {
+        process.env.NIX_PROFILES = "/nix/var/nix/profiles/default /run/current-system/sw";
+        _resetResolveSystemBin((p: string) => executables.has(path.resolve(p)));
+        const dirs = _getTrustedDirs();
+        expect(dirs).toContain("/nix/var/nix/profiles/default/bin");
+        expect(dirs).toContain("/run/current-system/sw/bin");
+      } finally {
+        if (saved === undefined) {
+          delete process.env.NIX_PROFILES;
+        } else {
+          process.env.NIX_PROFILES = saved;
+        }
+        _resetResolveSystemBin();
+      }
+    });
+  }
+
+  if (process.platform === "darwin") {
+    it("includes /opt/homebrew/bin on macOS", () => {
+      expect(_getTrustedDirs()).toContain("/opt/homebrew/bin");
+    });
+  }
+
+  if (process.platform === "linux") {
+    it("includes /snap/bin on Linux", () => {
+      expect(_getTrustedDirs()).toContain("/snap/bin");
+    });
+  }
+
+  if (process.platform === "win32") {
+    it("includes Windows system directories", () => {
+      const dirs = _getTrustedDirs();
+      const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
+      expect(dirs).toContain(path.win32.join(systemRoot, "System32"));
+    });
+
+    it("includes Program Files OpenSSL and ffmpeg paths", () => {
+      const dirs = _getTrustedDirs();
+      const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
+      expect(dirs).toContain(path.win32.join(programFiles, "OpenSSL-Win64", "bin"));
+      expect(dirs).toContain(path.win32.join(programFiles, "ffmpeg", "bin"));
+    });
+
+    it("does not include Unix paths on Windows", () => {
+      const dirs = _getTrustedDirs();
+      expect(dirs).not.toContain("/usr/bin");
+      expect(dirs).not.toContain("/bin");
+    });
+  }
+});
