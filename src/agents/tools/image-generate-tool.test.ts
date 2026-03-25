@@ -660,6 +660,62 @@ describe("createImageGenerateTool", () => {
     expect(generateImage).not.toHaveBeenCalled();
   });
 
+  it("allows edit flows when a fallback provider does not support edits", async () => {
+    vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
+      createXaiEditProvider(),
+      {
+        id: "openai",
+        defaultModel: "gpt-image-1",
+        models: ["gpt-image-1"],
+        capabilities: {
+          generate: {
+            maxCount: 4,
+            supportsSize: true,
+            supportsAspectRatio: true,
+          },
+          edit: {
+            enabled: false,
+            maxInputImages: 0,
+          },
+        },
+        generateImage: vi.fn(async () => {
+          throw new Error("not used");
+        }),
+      },
+    ]);
+    const generateImage = stubEditedImageFlow({ width: 3200, height: 1800 });
+    const tool = requireImageGenerateTool(
+      createImageGenerateTool({
+        config: {
+          agents: {
+            defaults: {
+              imageGenerationModel: {
+                primary: "xai/grok-imagine-image",
+                fallbacks: ["openai/gpt-image-1"],
+              },
+            },
+          },
+        },
+        workspaceDir: process.cwd(),
+      }),
+    );
+
+    await expect(
+      tool.execute("call-xai-edit-fallback-disabled", {
+        prompt: "Keep the subject, change the lighting.",
+        image: "./fixtures/reference.png",
+        count: 1,
+      }),
+    ).resolves.toBeDefined();
+
+    expect(generateImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        count: 1,
+        resolution: "2K",
+      }),
+    );
+  });
+
   it("rejects unsupported provider-specific edit aspect ratio overrides before runtime", async () => {
     vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
       createFalEditProvider({ aspectRatios: ["1:1", "16:9"] }),

@@ -362,6 +362,9 @@ function validateImageGenerationFallbackCountCapabilities(params: {
   const isEdit = params.inputImageCount > 0;
   for (const provider of params.providers.slice(1)) {
     const modeCaps = isEdit ? provider.capabilities.edit : provider.capabilities.generate;
+    if (isEdit && !provider.capabilities.edit.enabled) {
+      continue;
+    }
     const maxCount = modeCaps.maxCount ?? MAX_COUNT;
     if (params.count > maxCount) {
       throw new ToolInputError(
