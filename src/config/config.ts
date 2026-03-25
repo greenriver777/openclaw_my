@@ -1,8 +1,11 @@
 export {
   clearConfigCache,
+  clearResolvedConfigSourceStatFingerprintSyncCacheForTest,
+  collectResolvedConfigSourceStatFingerprintSync,
   ConfigRuntimeRefreshError,
   clearRuntimeConfigSnapshot,
   createConfigIO,
+  getConfigLoadGeneration,
   getRuntimeConfigSnapshot,
   getRuntimeConfigSourceSnapshot,
   projectConfigOntoRuntimeSourceSnapshot,
