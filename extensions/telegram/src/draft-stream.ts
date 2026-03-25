@@ -1,7 +1,7 @@
 import type { Bot } from "grammy";
 import { createFinalizableDraftLifecycle } from "openclaw/plugin-sdk/channel-lifecycle";
+import { formatErrorMessage } from "openclaw/plugin-sdk/infra-runtime";
 import { resolveGlobalSingleton } from "openclaw/plugin-sdk/text-runtime";
-import { formatErrorMessage } from "../../../src/infra/errors.js";
 import { buildTelegramThreadParams, type TelegramThreadSpec } from "./bot/helpers.js";
 import { isSafeToRetrySendError, isTelegramClientRejection } from "./network-errors.js";
 
