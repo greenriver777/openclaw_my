@@ -18,13 +18,23 @@ vi.mock("../plugins/web-search-providers.js", () => {
     resolveBundledPluginWebSearchProviders: () => [
       {
         id: "brave",
+        autoDetectOrder: 10,
         envVars: ["BRAVE_API_KEY"],
         credentialPath: "plugins.entries.brave.config.webSearch.apiKey",
         getCredentialValue: (search?: Record<string, unknown>) => search?.apiKey,
         getConfiguredCredentialValue: getConfigured("brave"),
       },
       {
+        id: "aimlapi",
+        autoDetectOrder: 15,
+        envVars: ["AIMLAPI_API_KEY"],
+        credentialPath: "plugins.entries.aimlapi.config.webSearch.apiKey",
+        getCredentialValue: getScoped("aimlapi"),
+        getConfiguredCredentialValue: getConfigured("aimlapi"),
+      },
+      {
         id: "firecrawl",
+        autoDetectOrder: 60,
         envVars: ["FIRECRAWL_API_KEY"],
         credentialPath: "plugins.entries.firecrawl.config.webSearch.apiKey",
         getCredentialValue: getScoped("firecrawl"),
@@ -32,6 +42,7 @@ vi.mock("../plugins/web-search-providers.js", () => {
       },
       {
         id: "gemini",
+        autoDetectOrder: 20,
         envVars: ["GEMINI_API_KEY"],
         credentialPath: "plugins.entries.google.config.webSearch.apiKey",
         getCredentialValue: getScoped("gemini"),
@@ -39,6 +50,7 @@ vi.mock("../plugins/web-search-providers.js", () => {
       },
       {
         id: "grok",
+        autoDetectOrder: 30,
         envVars: ["XAI_API_KEY"],
         credentialPath: "plugins.entries.xai.config.webSearch.apiKey",
         getCredentialValue: getScoped("grok"),
@@ -46,6 +58,7 @@ vi.mock("../plugins/web-search-providers.js", () => {
       },
       {
         id: "kimi",
+        autoDetectOrder: 40,
         envVars: ["KIMI_API_KEY", "MOONSHOT_API_KEY"],
         credentialPath: "plugins.entries.moonshot.config.webSearch.apiKey",
         getCredentialValue: getScoped("kimi"),
@@ -53,6 +66,7 @@ vi.mock("../plugins/web-search-providers.js", () => {
       },
       {
         id: "perplexity",
+        autoDetectOrder: 50,
         envVars: ["PERPLEXITY_API_KEY", "OPENROUTER_API_KEY"],
         credentialPath: "plugins.entries.perplexity.config.webSearch.apiKey",
         getCredentialValue: getScoped("perplexity"),
@@ -60,6 +74,7 @@ vi.mock("../plugins/web-search-providers.js", () => {
       },
       {
         id: "tavily",
+        autoDetectOrder: 70,
         envVars: ["TAVILY_API_KEY"],
         credentialPath: "plugins.entries.tavily.config.webSearch.apiKey",
         getCredentialValue: getScoped("tavily"),
@@ -69,13 +84,23 @@ vi.mock("../plugins/web-search-providers.js", () => {
     resolvePluginWebSearchProviders: () => [
       {
         id: "brave",
+        autoDetectOrder: 10,
         envVars: ["BRAVE_API_KEY"],
         credentialPath: "plugins.entries.brave.config.webSearch.apiKey",
         getCredentialValue: (search?: Record<string, unknown>) => search?.apiKey,
         getConfiguredCredentialValue: getConfigured("brave"),
       },
       {
+        id: "aimlapi",
+        autoDetectOrder: 15,
+        envVars: ["AIMLAPI_API_KEY"],
+        credentialPath: "plugins.entries.aimlapi.config.webSearch.apiKey",
+        getCredentialValue: getScoped("aimlapi"),
+        getConfiguredCredentialValue: getConfigured("aimlapi"),
+      },
+      {
         id: "firecrawl",
+        autoDetectOrder: 60,
         envVars: ["FIRECRAWL_API_KEY"],
         credentialPath: "plugins.entries.firecrawl.config.webSearch.apiKey",
         getCredentialValue: getScoped("firecrawl"),
@@ -83,6 +108,7 @@ vi.mock("../plugins/web-search-providers.js", () => {
       },
       {
         id: "gemini",
+        autoDetectOrder: 20,
         envVars: ["GEMINI_API_KEY"],
         credentialPath: "plugins.entries.google.config.webSearch.apiKey",
         getCredentialValue: getScoped("gemini"),
@@ -90,6 +116,7 @@ vi.mock("../plugins/web-search-providers.js", () => {
       },
       {
         id: "grok",
+        autoDetectOrder: 30,
         envVars: ["XAI_API_KEY"],
         credentialPath: "plugins.entries.xai.config.webSearch.apiKey",
         getCredentialValue: getScoped("grok"),
@@ -97,6 +124,7 @@ vi.mock("../plugins/web-search-providers.js", () => {
       },
       {
         id: "kimi",
+        autoDetectOrder: 40,
         envVars: ["KIMI_API_KEY", "MOONSHOT_API_KEY"],
         credentialPath: "plugins.entries.moonshot.config.webSearch.apiKey",
         getCredentialValue: getScoped("kimi"),
@@ -104,6 +132,7 @@ vi.mock("../plugins/web-search-providers.js", () => {
       },
       {
         id: "perplexity",
+        autoDetectOrder: 50,
         envVars: ["PERPLEXITY_API_KEY", "OPENROUTER_API_KEY"],
         credentialPath: "plugins.entries.perplexity.config.webSearch.apiKey",
         getCredentialValue: getScoped("perplexity"),
@@ -111,6 +140,7 @@ vi.mock("../plugins/web-search-providers.js", () => {
       },
       {
         id: "tavily",
+        autoDetectOrder: 70,
         envVars: ["TAVILY_API_KEY"],
         credentialPath: "plugins.entries.tavily.config.webSearch.apiKey",
         getCredentialValue: getScoped("tavily"),
@@ -180,6 +210,22 @@ describe("web search provider config", () => {
         providerConfig: {
           apiKey: "test-key", // pragma: allowlist secret
           baseUrl: "https://openrouter.ai/api/v1",
+          model: "perplexity/sonar-pro",
+        },
+      }),
+    );
+
+    expect(res.ok).toBe(true);
+  });
+
+  it("accepts aimlapi provider and config", () => {
+    const res = validateConfigObjectWithPlugins(
+      buildWebSearchProviderConfig({
+        enabled: true,
+        provider: "aimlapi",
+        providerConfig: {
+          apiKey: "aiml-test-key", // pragma: allowlist secret
+          baseUrl: "https://api.aimlapi.com/v1",
           model: "perplexity/sonar-pro",
         },
       }),
@@ -304,6 +350,7 @@ describe("web search provider auto-detection", () => {
 
   beforeEach(() => {
     delete process.env.BRAVE_API_KEY;
+    delete process.env.AIMLAPI_API_KEY;
     delete process.env.FIRECRAWL_API_KEY;
     delete process.env.GEMINI_API_KEY;
     delete process.env.KIMI_API_KEY;
@@ -328,6 +375,11 @@ describe("web search provider auto-detection", () => {
   it("auto-detects brave when only BRAVE_API_KEY is set", () => {
     process.env.BRAVE_API_KEY = "test-brave-key"; // pragma: allowlist secret
     expect(resolveSearchProvider({})).toBe("brave");
+  });
+
+  it("auto-detects aimlapi when only AIMLAPI_API_KEY is set", () => {
+    process.env.AIMLAPI_API_KEY = "aiml-test-key"; // pragma: allowlist secret
+    expect(resolveSearchProvider({})).toBe("aimlapi");
   });
 
   it("auto-detects gemini when only GEMINI_API_KEY is set", () => {
@@ -375,7 +427,7 @@ describe("web search provider auto-detection", () => {
     expect(resolveSearchProvider({})).toBe("kimi");
   });
 
-  it("follows alphabetical order — brave wins when multiple keys available", () => {
+  it("follows runtime auto-detect order — brave wins when multiple keys available", () => {
     process.env.BRAVE_API_KEY = "test-brave-key"; // pragma: allowlist secret
     process.env.GEMINI_API_KEY = "test-gemini-key"; // pragma: allowlist secret
     process.env.PERPLEXITY_API_KEY = "test-perplexity-key"; // pragma: allowlist secret
@@ -383,7 +435,15 @@ describe("web search provider auto-detection", () => {
     expect(resolveSearchProvider({})).toBe("brave");
   });
 
-  it("gemini wins over grok, kimi, and perplexity when brave unavailable", () => {
+  it("aimlapi wins over gemini, grok, kimi, and perplexity when brave unavailable", () => {
+    process.env.AIMLAPI_API_KEY = "aiml-test-key"; // pragma: allowlist secret
+    process.env.GEMINI_API_KEY = "test-gemini-key"; // pragma: allowlist secret
+    process.env.PERPLEXITY_API_KEY = "test-perplexity-key"; // pragma: allowlist secret
+    process.env.XAI_API_KEY = "test-xai-key"; // pragma: allowlist secret
+    expect(resolveSearchProvider({})).toBe("aimlapi");
+  });
+
+  it("gemini wins over grok, kimi, and perplexity when brave and aimlapi unavailable", () => {
     process.env.GEMINI_API_KEY = "test-gemini-key"; // pragma: allowlist secret
     process.env.PERPLEXITY_API_KEY = "test-perplexity-key"; // pragma: allowlist secret
     process.env.XAI_API_KEY = "test-xai-key"; // pragma: allowlist secret

@@ -1,3 +1,4 @@
+import aimlapiPlugin from "../extensions/aimlapi/index.js";
 import bravePlugin from "../extensions/brave/index.js";
 import duckduckgoPlugin from "../extensions/duckduckgo/index.js";
 import exaPlugin from "../extensions/exa/index.js";
@@ -18,6 +19,12 @@ export const bundledWebSearchPluginRegistrations: ReadonlyArray<{
   readonly plugin: RegistrablePlugin;
   credentialValue: unknown;
 }> = [
+  {
+    get plugin() {
+      return aimlapiPlugin;
+    },
+    credentialValue: "aiml-test",
+  },
   {
     get plugin() {
       return bravePlugin;
