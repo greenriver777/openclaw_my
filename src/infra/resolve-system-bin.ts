@@ -5,8 +5,8 @@ import path from "node:path";
  * Trust level for system binary resolution.
  * - "strict": Only fixed OS-managed directories. Use for security-critical
  *   binaries like openssl where a compromised binary has high impact.
- * - "standard": Strict dirs plus platform package-manager directories (e.g.
- *   Homebrew on macOS) appended after system dirs. Use for tool binaries like
+ * - "standard": Strict dirs plus common local-admin/package-manager
+ *   directories appended after system dirs. Use for tool binaries like
  *   ffmpeg that are rarely available via the OS itself.
  */
 export type SystemBinTrust = "strict" | "standard";
@@ -22,6 +22,7 @@ const UNIX_BASE_TRUSTED_DIRS = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"] as con
 // security-critical ones like openssl — callers needing higher
 // assurance should stick with "strict".
 const DARWIN_STANDARD_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"] as const;
+const LINUX_STANDARD_DIRS = ["/usr/local/bin"] as const;
 const WINDOWS_SYSTEM_ROOT = "C:\\Windows";
 const WINDOWS_PROGRAM_FILES = "C:\\Program Files";
 const WINDOWS_PROGRAM_FILES_X86 = "C:\\Program Files (x86)";
@@ -90,11 +91,15 @@ function buildUnixTrustedDirs(trust: SystemBinTrust): readonly string[] {
     dirs.push("/snap/bin");
   }
 
-  // "standard" trust currently only widens the search on macOS (Homebrew).
-  // On Linux, package-manager binaries (apt, dnf) land in /usr/bin which is
-  // already in the strict set, so no extra dirs are needed today.
-  if (trust === "standard" && platform === "darwin") {
-    dirs.push(...DARWIN_STANDARD_DIRS);
+  // "standard" trust widens the search for non-security-critical tools in
+  // common local-admin/package-manager directories, while keeping strict dirs
+  // first so OS binaries always take priority.
+  if (trust === "standard") {
+    if (platform === "darwin") {
+      dirs.push(...DARWIN_STANDARD_DIRS);
+    } else if (platform === "linux") {
+      dirs.push(...LINUX_STANDARD_DIRS);
+    }
   }
 
   return dirs;

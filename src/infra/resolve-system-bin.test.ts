@@ -103,6 +103,19 @@ describe("resolveSystemBin", () => {
       );
     });
   }
+
+  if (process.platform === "linux") {
+    it("resolves a binary in /usr/local/bin with standard trust on Linux", () => {
+      executables.add("/usr/local/bin/ffmpeg");
+      expect(resolveSystemBin("ffmpeg", { trust: "standard" })).toBe("/usr/local/bin/ffmpeg");
+    });
+
+    it("prefers /usr/bin over /usr/local/bin with standard trust on Linux", () => {
+      executables.add("/usr/bin/ffmpeg");
+      executables.add("/usr/local/bin/ffmpeg");
+      expect(resolveSystemBin("ffmpeg", { trust: "standard" })).toBe("/usr/bin/ffmpeg");
+    });
+  }
 });
 
 describe("trusted directory list", () => {
@@ -177,19 +190,32 @@ describe("trusted directory list", () => {
     });
   }
 
-  if (process.platform !== "darwin") {
-    it("standard trust equals strict trust on non-darwin platforms", () => {
-      const strict = _getTrustedDirs("strict");
-      const standard = _getTrustedDirs("standard");
-      expect(standard).toEqual(strict);
-    });
-  }
-
   if (process.platform === "linux") {
     it("includes Linux system-managed directories", () => {
       const dirs = _getTrustedDirs();
       expect(dirs).toContain("/run/current-system/sw/bin");
       expect(dirs).toContain("/snap/bin");
+    });
+
+    it("includes /usr/local/bin in standard trust on Linux", () => {
+      const dirs = _getTrustedDirs("standard");
+      expect(dirs).toContain("/usr/local/bin");
+    });
+
+    it("places /usr/local/bin after /usr/bin in standard trust on Linux", () => {
+      const dirs = [..._getTrustedDirs("standard")];
+      const usrBinIdx = dirs.indexOf("/usr/bin");
+      const usrLocalBinIdx = dirs.indexOf("/usr/local/bin");
+      expect(usrBinIdx).toBeGreaterThanOrEqual(0);
+      expect(usrLocalBinIdx).toBeGreaterThan(usrBinIdx);
+    });
+  }
+
+  if (process.platform !== "darwin" && process.platform !== "linux") {
+    it("standard trust equals strict trust on platforms without expansion", () => {
+      const strict = _getTrustedDirs("strict");
+      const standard = _getTrustedDirs("standard");
+      expect(standard).toEqual(strict);
     });
   }
 
