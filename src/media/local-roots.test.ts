@@ -14,6 +14,7 @@ function normalizeHostPath(value: string): string {
 describe("local media roots", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.resetModules();
   });
 
   it("keeps temp, media cache, and workspace roots by default", () => {
@@ -61,6 +62,31 @@ describe("local media roots", () => {
       ]),
     );
     expect(roots.map(normalizeHostPath)).not.toContain(normalizeHostPath("/"));
+  });
+
+  it("falls back to pathname parsing when file URL conversion rejects", async () => {
+    vi.resetModules();
+    vi.doMock("../infra/local-file-access.js", async () => {
+      const actual = await vi.importActual<typeof import("../infra/local-file-access.js")>(
+        "../infra/local-file-access.js",
+      );
+      return {
+        ...actual,
+        safeFileURLToPath: vi.fn(() => {
+          throw new Error("unsupported file url");
+        }),
+      };
+    });
+
+    const { appendLocalMediaParentRoots: appendRoots } = await import("./local-roots.js");
+    const roots = appendRoots(["/tmp/base"], ["file:///Users/peter/Movies/clip.mp4"]);
+
+    expect(roots.map(normalizeHostPath)).toEqual(
+      expect.arrayContaining([
+        normalizeHostPath("/tmp/base"),
+        normalizeHostPath("/Users/peter/Movies"),
+      ]),
+    );
   });
 
   it("widens agent media roots for concrete local sources only when workspaceOnly is disabled", () => {
