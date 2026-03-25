@@ -1,7 +1,29 @@
+import type { StreamFn } from "@mariozechner/pi-agent-core";
 import type { Model } from "@mariozechner/pi-ai";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { captureEnv } from "../../test-utils/env.js";
+import { __testing as providerCapabilitiesTesting } from "../provider-capabilities.js";
+import { __testing as extraParamsTesting } from "./extra-params.js";
 import { runExtraParamsCase } from "./extra-params.test-support.js";
+import {
+  createOpenRouterSystemCacheWrapper,
+  createOpenRouterWrapper,
+  isProxyReasoningUnsupported,
+} from "./proxy-stream-wrappers.js";
+
+function makeModel<
+  TApi extends "openai-completions" | "openai-responses" | "openai-codex-responses",
+>(model: Pick<Model<TApi>, "api" | "provider" | "id"> & Partial<Model<TApi>>): Model<TApi> {
+  return {
+    name: model.id,
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 1,
+    maxTokens: 1,
+    ...model,
+  } as Model<TApi>;
+}
 
 function applyAndCapture(params: {
   provider: string;
@@ -26,7 +48,45 @@ function applyAndCapture(params: {
 describe("extra-params: OpenAI attribution", () => {
   const envSnapshot = captureEnv(["OPENCLAW_VERSION"]);
 
+  beforeEach(() => {
+    extraParamsTesting.setProviderRuntimeDepsForTest({
+      prepareProviderExtraParams: () => undefined,
+      wrapProviderStreamFn: (params) => {
+        if (params.provider !== "openrouter") {
+          return params.context.streamFn;
+        }
+
+        const providerRouting =
+          params.context.extraParams?.provider != null &&
+          typeof params.context.extraParams.provider === "object"
+            ? (params.context.extraParams.provider as Record<string, unknown>)
+            : undefined;
+        let streamFn = params.context.streamFn;
+        if (providerRouting) {
+          const underlying = streamFn;
+          streamFn = (model, context, options) =>
+            (underlying as StreamFn)(
+              {
+                ...model,
+                compat: { ...model.compat, openRouterRouting: providerRouting },
+              },
+              context,
+              options,
+            );
+        }
+
+        const skipReasoningInjection =
+          params.context.modelId === "auto" || isProxyReasoningUnsupported(params.context.modelId);
+        const thinkingLevel = skipReasoningInjection ? undefined : params.context.thinkingLevel;
+        return createOpenRouterSystemCacheWrapper(createOpenRouterWrapper(streamFn, thinkingLevel));
+      },
+    });
+    providerCapabilitiesTesting.setResolveProviderCapabilitiesWithPluginForTest(() => undefined);
+  });
+
   afterEach(() => {
+    extraParamsTesting.resetProviderRuntimeDepsForTest();
+    providerCapabilitiesTesting.resetDepsForTests();
     envSnapshot.restore();
   });
 
@@ -91,5 +151,748 @@ describe("extra-params: OpenAI attribution", () => {
       originator: "openclaw",
       "User-Agent": "openclaw/2026.3.22",
     });
+  });
+});
+
+describe("extra-params: OpenAI-compatible tool payloads", () => {
+  beforeEach(() => {
+    extraParamsTesting.setProviderRuntimeDepsForTest({
+      prepareProviderExtraParams: () => undefined,
+      wrapProviderStreamFn: (params) => {
+        if (params.provider !== "openrouter") {
+          return params.context.streamFn;
+        }
+
+        const providerRouting =
+          params.context.extraParams?.provider != null &&
+          typeof params.context.extraParams.provider === "object"
+            ? (params.context.extraParams.provider as Record<string, unknown>)
+            : undefined;
+        let streamFn = params.context.streamFn;
+        if (providerRouting) {
+          const underlying = streamFn;
+          streamFn = (model, context, options) =>
+            (underlying as StreamFn)(
+              {
+                ...model,
+                compat: { ...model.compat, openRouterRouting: providerRouting },
+              },
+              context,
+              options,
+            );
+        }
+
+        const skipReasoningInjection =
+          params.context.modelId === "auto" || isProxyReasoningUnsupported(params.context.modelId);
+        const thinkingLevel = skipReasoningInjection ? undefined : params.context.thinkingLevel;
+        return createOpenRouterSystemCacheWrapper(createOpenRouterWrapper(streamFn, thinkingLevel));
+      },
+    });
+    providerCapabilitiesTesting.setResolveProviderCapabilitiesWithPluginForTest(() => undefined);
+  });
+
+  afterEach(() => {
+    extraParamsTesting.resetProviderRuntimeDepsForTest();
+    providerCapabilitiesTesting.resetDepsForTests();
+  });
+
+  it("strips function.strict for non-native openai-completions endpoints", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "lmstudio",
+      applyModelId: "nemotron-nano-3",
+      model: makeModel({
+        api: "openai-completions",
+        provider: "lmstudio",
+        id: "nemotron-nano-3",
+        baseUrl: "http://lmstudio.local:1234/v1",
+        compat: { supportsStrictMode: false },
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              description: "search the web",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function).not.toHaveProperty("strict");
+  });
+
+  it("keeps function.strict when compat explicitly enables it on non-native endpoints", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "custom-openai",
+      applyModelId: "tool-friendly-model",
+      model: makeModel({
+        api: "openai-responses",
+        provider: "custom-openai",
+        id: "tool-friendly-model",
+        baseUrl: "https://proxy.example.com/v1",
+        compat: { supportsStrictMode: true },
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              description: "search the web",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function?.strict).toBe(true);
+  });
+
+  it("keeps function.strict for native openai-responses with no explicit baseUrl", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openai",
+      applyModelId: "gpt-4o",
+      model: makeModel({
+        api: "openai-responses",
+        provider: "openai",
+        id: "gpt-4o",
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function?.strict).toBe(true);
+  });
+
+  it("strips function.strict for non-native openai-codex-responses endpoints", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openai-codex",
+      applyModelId: "gpt-5.4",
+      model: makeModel({
+        api: "openai-codex-responses",
+        provider: "openai-codex",
+        id: "gpt-5.4",
+        baseUrl: "https://proxy.example.com/backend-api",
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function).not.toHaveProperty("strict");
+  });
+
+  it("strips function.strict when a later-cased OpenRouter Anthropic beta header opts in on a default route", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "anthropic/claude-sonnet-4",
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "anthropic/claude-sonnet-4",
+        baseUrl: "https://openrouter.ai/api/v1",
+        headers: {
+          "x-anthropic-beta": "other-beta",
+          "X-Anthropic-Beta": "structured-outputs-2025-11-13",
+        },
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function).not.toHaveProperty("strict");
+  });
+
+  it("keeps function.strict for OpenRouter OpenAI-backed routes", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "openai/gpt-4o",
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "openai/gpt-4o",
+        baseUrl: "https://openrouter.ai/api/v1",
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function?.strict).toBe(true);
+  });
+
+  it("strips function.strict when provider is openrouter but the route is a non-OpenRouter proxy", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "openai/gpt-4o",
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "openai/gpt-4o",
+        baseUrl: "https://proxy.example.com/v1",
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function).not.toHaveProperty("strict");
+  });
+
+  it("keeps function.strict for custom providers routed to OpenRouter", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "custom-router",
+      applyModelId: "openai/gpt-4o",
+      model: makeModel({
+        api: "openai-completions",
+        provider: "custom-router",
+        id: "openai/gpt-4o",
+        baseUrl: "https://openrouter.ai/api/v1",
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function?.strict).toBe(true);
+  });
+
+  it("strips function.strict when provider.only does not guarantee an exclusive OpenAI route", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "auto",
+      cfg: {
+        agents: {
+          defaults: {
+            models: {
+              "openrouter/auto": {
+                params: {
+                  provider: {
+                    only: ["openai"],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "auto",
+        baseUrl: "https://openrouter.ai/api/v1",
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function).not.toHaveProperty("strict");
+  });
+
+  it("strips function.strict when an OpenRouter route only prefers OpenAI but still allows fallbacks", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "auto",
+      cfg: {
+        agents: {
+          defaults: {
+            models: {
+              "openrouter/auto": {
+                params: {
+                  provider: {
+                    order: ["openai"],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "auto",
+        baseUrl: "https://openrouter.ai/api/v1",
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function).not.toHaveProperty("strict");
+  });
+
+  it("keeps function.strict when an OpenRouter route disables fallbacks with allowFallbacks", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "auto",
+      cfg: {
+        agents: {
+          defaults: {
+            models: {
+              "openrouter/auto": {
+                params: {
+                  provider: {
+                    order: ["openai"],
+                    allowFallbacks: false,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "auto",
+        baseUrl: "https://openrouter.ai/api/v1",
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function?.strict).toBe(true);
+  });
+
+  it("strips function.strict when an OpenRouter OpenAI-backed route explicitly disables strict mode", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "openai/gpt-4o",
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "openai/gpt-4o",
+        baseUrl: "https://openrouter.ai/api/v1",
+        compat: { supportsStrictMode: false },
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function).not.toHaveProperty("strict");
+  });
+
+  it("strips function.strict for non-Anthropic OpenRouter routes even with structured outputs headers", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "deepseek/deepseek-chat-v3-0324",
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "deepseek/deepseek-chat-v3-0324",
+        baseUrl: "https://openrouter.ai/api/v1",
+        headers: { "x-anthropic-beta": "structured-outputs-2025-11-13" },
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function).not.toHaveProperty("strict");
+  });
+
+  it("strips function.strict for default-routed Anthropic OpenRouter routes", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "anthropic/claude-sonnet-4",
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "anthropic/claude-sonnet-4",
+        baseUrl: "https://openrouter.ai/api/v1",
+        headers: { "x-anthropic-beta": "structured-outputs-2025-11-13" },
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function).not.toHaveProperty("strict");
+  });
+
+  it("preserves function.strict for Anthropic OpenRouter routes pinned to Anthropic", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "anthropic/claude-sonnet-4",
+      cfg: {
+        agents: {
+          defaults: {
+            models: {
+              "openrouter/anthropic/claude-sonnet-4": {
+                params: {
+                  provider: {
+                    providers: ["anthropic"],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "anthropic/claude-sonnet-4",
+        baseUrl: "https://openrouter.ai/api/v1",
+        headers: { "x-anthropic-beta": "structured-outputs-2025-11-13" },
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function?.strict).toBe(true);
+  });
+
+  it("strips function.strict for Anthropic model slugs when routing is pinned to a non-Anthropic provider", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "anthropic/claude-sonnet-4",
+      cfg: {
+        agents: {
+          defaults: {
+            models: {
+              "openrouter/anthropic/claude-sonnet-4": {
+                params: {
+                  provider: {
+                    providers: ["amazon-bedrock"],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "anthropic/claude-sonnet-4",
+        baseUrl: "https://openrouter.ai/api/v1",
+        headers: { "x-anthropic-beta": "structured-outputs-2025-11-13" },
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function).not.toHaveProperty("strict");
+  });
+
+  it("preserves function.strict for OpenRouter OpenAI routes pinned to Azure", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "openai/gpt-4o",
+      cfg: {
+        agents: {
+          defaults: {
+            models: {
+              "openrouter/openai/gpt-4o": {
+                params: {
+                  provider: {
+                    order: ["azure"],
+                    allowFallbacks: false,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "openai/gpt-4o",
+        baseUrl: "https://openrouter.ai/api/v1",
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function?.strict).toBe(true);
+  });
+
+  it("preserves function.strict for OpenRouter OpenAI endpoint slugs pinned to OpenAI", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "openai/gpt-4o",
+      cfg: {
+        agents: {
+          defaults: {
+            models: {
+              "openrouter/openai/gpt-4o": {
+                params: {
+                  provider: {
+                    order: ["openai/turbo"],
+                    allowFallbacks: false,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "openai/gpt-4o",
+        baseUrl: "https://openrouter.ai/api/v1",
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function?.strict).toBe(true);
+  });
+
+  it("keeps function.strict for direct Azure OpenAI routes", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "azure-openai",
+      applyModelId: "gpt-4o",
+      model: makeModel({
+        api: "openai-completions",
+        provider: "azure-openai",
+        id: "gpt-4o",
+        baseUrl: "https://example.openai.azure.com/openai/v1",
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function?.strict).toBe(true);
+  });
+
+  it("still strips function.strict for other OpenRouter proxy routes", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openrouter",
+      applyModelId: "anthropic/claude-sonnet-4",
+      model: makeModel({
+        api: "openai-completions",
+        provider: "openrouter",
+        id: "anthropic/claude-sonnet-4",
+        baseUrl: "https://openrouter.ai/api/v1",
+      }),
+      payload: {
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "web_search",
+              parameters: { type: "object", properties: {} },
+              strict: true,
+            },
+          },
+        ],
+      },
+    }).payload as {
+      tools?: Array<{ function?: Record<string, unknown> }>;
+    };
+
+    expect(payload.tools?.[0]?.function).not.toHaveProperty("strict");
   });
 });
