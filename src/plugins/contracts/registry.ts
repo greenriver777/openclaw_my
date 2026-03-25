@@ -27,6 +27,7 @@ import opencodePlugin from "../../../extensions/opencode/index.js";
 import openrouterPlugin from "../../../extensions/openrouter/index.js";
 import qianfanPlugin from "../../../extensions/qianfan/index.js";
 import qwenPortalAuthPlugin from "../../../extensions/qwen-portal-auth/index.js";
+import sambanovaPlugin from "../../../extensions/sambanova/index.js";
 import sglangPlugin from "../../../extensions/sglang/index.js";
 import syntheticPlugin from "../../../extensions/synthetic/index.js";
 import togetherPlugin from "../../../extensions/together/index.js";
@@ -377,6 +378,7 @@ const bundledProviderPlugins = dedupePlugins([
   openrouterPlugin,
   qianfanPlugin,
   qwenPortalAuthPlugin,
+  sambanovaPlugin,
   sglangPlugin,
   syntheticPlugin,
   togetherPlugin,
