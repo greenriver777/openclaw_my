@@ -1149,8 +1149,8 @@ function tryParseMalformedToolCallArguments(raw: string): ToolCallArgumentRepair
     return undefined;
   }
   try {
-    JSON.parse(raw);
-    return undefined;
+    const parsed = JSON.parse(raw);
+    return { args: parsed as Record<string, unknown>, trailingSuffix: "" };
   } catch {
     const jsonPrefix = extractBalancedJsonPrefix(raw);
     if (!jsonPrefix) {
