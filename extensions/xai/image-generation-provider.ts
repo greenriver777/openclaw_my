@@ -38,14 +38,22 @@ type XaiImageApiResponse = {
   respect_moderation?: boolean;
 };
 
+function normalizeBaseUrl(baseUrl: string): string {
+  return baseUrl.replace(/\/+$/u, "");
+}
+
+function resolveCanonicalXaiBaseUrl(req: ImageGenerationRequest): string {
+  const fallback = req.cfg?.models?.providers?.xai?.baseUrl?.trim();
+  return normalizeBaseUrl(fallback || XAI_BASE_URL);
+}
+
 function resolveProviderBaseUrl(req: ImageGenerationRequest): string {
   const providerId = req.provider?.trim();
   const configured = providerId ? req.cfg?.models?.providers?.[providerId]?.baseUrl?.trim() : "";
   if (configured) {
-    return configured.replace(/\/+$/u, "");
+    return normalizeBaseUrl(configured);
   }
-  const fallback = req.cfg?.models?.providers?.xai?.baseUrl?.trim();
-  return (fallback || XAI_BASE_URL).replace(/\/+$/u, "");
+  return resolveCanonicalXaiBaseUrl(req);
 }
 
 async function resolveProviderAuth(req: ImageGenerationRequest) {
@@ -58,7 +66,11 @@ async function resolveProviderAuth(req: ImageGenerationRequest) {
       store: req.authStore,
     });
   } catch (error) {
-    if ((XAI_IMAGE_PROVIDER_ALIASES as readonly string[]).includes(providerId)) {
+    const aliasProviderIds = XAI_IMAGE_PROVIDER_ALIASES as readonly string[];
+    if (
+      aliasProviderIds.includes(providerId) &&
+      resolveProviderBaseUrl(req) === resolveCanonicalXaiBaseUrl(req)
+    ) {
       return await resolveApiKeyForProvider({
         provider: "xai",
         cfg: req.cfg,

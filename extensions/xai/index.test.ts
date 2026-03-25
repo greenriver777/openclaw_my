@@ -209,4 +209,39 @@ describe("xai plugin", () => {
       model: "grok-imagine-image-pro",
     });
   });
+
+  it("does not reuse the xai key for xai-images custom hosts", async () => {
+    const providerError = new Error('No API key found for provider "xai-images".');
+    const resolveApiKeySpy = vi
+      .spyOn(providerAuth, "resolveApiKeyForProvider")
+      .mockRejectedValueOnce(providerError);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const provider = buildXaiImageGenerationProvider();
+
+    await expect(
+      provider.generateImage({
+        provider: "xai-images",
+        prompt: "A neon city skyline.",
+        cfg: {
+          models: {
+            providers: {
+              xai: {
+                baseUrl: "https://api.x.ai/v1",
+                models: [],
+              },
+              "xai-images": {
+                baseUrl: "https://image-proxy.example/v1",
+                models: [],
+              },
+            },
+          },
+        },
+      }),
+    ).rejects.toBe(providerError);
+
+    expect(resolveApiKeySpy.mock.calls.map((call) => call[0]?.provider)).toEqual(["xai-images"]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
