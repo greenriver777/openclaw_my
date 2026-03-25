@@ -56242,7 +56242,6 @@
     {
       "path": "plugins.entries.voice-call.config.plivo.authToken",
       "kind": "plugin",
-      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": false,
@@ -56280,6 +56279,20 @@
         "advanced"
       ],
       "label": "Public Webhook URL",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.voice-call.config.responseAgent",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Response Agent",
+      "help": "Agent ID for voice responses (default: main). Use a different agent for custom personality/skills.",
       "hasChildren": false
     },
     {
@@ -56382,6 +56395,59 @@
       "hasChildren": false
     },
     {
+      "path": "plugins.entries.voice-call.config.silenceFiller",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.voice-call.config.silenceFiller.enabled",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Silence Filler",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.voice-call.config.silenceFiller.sfxSet",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "typing",
+        "processing"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Silence Filler Sound Set",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.voice-call.config.silenceFiller.thresholdMs",
+      "kind": "plugin",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Silence Filler Threshold (ms)",
+      "hasChildren": false
+    },
+    {
       "path": "plugins.entries.voice-call.config.silenceTimeoutMs",
       "kind": "plugin",
       "type": "integer",
@@ -56439,6 +56505,25 @@
       "hasChildren": true
     },
     {
+      "path": "plugins.entries.voice-call.config.streaming.elevenlabsApiKey",
+      "kind": "plugin",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.voice-call.config.streaming.elevenlabsLanguageCode",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "plugins.entries.voice-call.config.streaming.enabled",
       "kind": "plugin",
       "type": "boolean",
@@ -56484,7 +56569,6 @@
     {
       "path": "plugins.entries.voice-call.config.streaming.openaiApiKey",
       "kind": "plugin",
-      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": true,
@@ -56550,7 +56634,8 @@
       "type": "string",
       "required": false,
       "enumValues": [
-        "openai-realtime"
+        "openai-realtime",
+        "elevenlabs-scribe"
       ],
       "deprecated": false,
       "sensitive": false,
@@ -56655,7 +56740,6 @@
     {
       "path": "plugins.entries.voice-call.config.telnyx.apiKey",
       "kind": "plugin",
-      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": true,
@@ -56682,7 +56766,6 @@
     {
       "path": "plugins.entries.voice-call.config.telnyx.publicKey",
       "kind": "plugin",
-      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": true,
@@ -56864,7 +56947,6 @@
     {
       "path": "plugins.entries.voice-call.config.tts.elevenlabs.apiKey",
       "kind": "plugin",
-      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": true,
@@ -57152,7 +57234,6 @@
     {
       "path": "plugins.entries.voice-call.config.tts.openai.apiKey",
       "kind": "plugin",
-      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": true,
@@ -57246,7 +57327,7 @@
         "media"
       ],
       "label": "TTS Provider Override",
-      "help": "Deep-merges with messages.tts (Microsoft is ignored for calls).",
+      "help": "Used for voice-call TTS only (does not read or merge messages.tts). Edge is ignored for calls.",
       "hasChildren": false
     },
     {
@@ -57296,7 +57377,6 @@
     {
       "path": "plugins.entries.voice-call.config.tunnel.ngrokAuthToken",
       "kind": "plugin",
-      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": true,
@@ -57366,7 +57446,6 @@
     {
       "path": "plugins.entries.voice-call.config.twilio.authToken",
       "kind": "plugin",
-      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": true,
