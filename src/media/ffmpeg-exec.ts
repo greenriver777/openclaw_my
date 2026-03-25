@@ -25,10 +25,15 @@ function resolveExecOptions(
 }
 
 function requireSystemBin(name: string): string {
-  const resolved = resolveSystemBin(name);
+  const resolved = resolveSystemBin(name, { trust: "standard" });
   if (!resolved) {
+    const hint =
+      process.platform === "darwin"
+        ? "e.g. brew install ffmpeg"
+        : "e.g. apt install ffmpeg / dnf install ffmpeg";
     throw new Error(
-      `${name} not found in trusted system directories. Install it in an OS-managed location.`,
+      `${name} not found in trusted system directories. ` +
+        `Install it via your system package manager (${hint}).`,
     );
   }
   return resolved;

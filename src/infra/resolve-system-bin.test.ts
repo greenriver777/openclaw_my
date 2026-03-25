@@ -19,14 +19,16 @@ describe("resolveSystemBin", () => {
     expect(resolveSystemBin("ffmpeg")).toBe("/usr/bin/ffmpeg");
   });
 
-  it("does NOT resolve a binary found in /usr/local/bin by default", () => {
+  it("does NOT resolve a binary found in /usr/local/bin with strict trust", () => {
     executables.add("/usr/local/bin/openssl");
     expect(resolveSystemBin("openssl")).toBeNull();
+    expect(resolveSystemBin("openssl", { trust: "strict" })).toBeNull();
   });
 
-  it("does NOT resolve a binary found in /opt/homebrew/bin by default", () => {
+  it("does NOT resolve a binary found in /opt/homebrew/bin with strict trust", () => {
     executables.add("/opt/homebrew/bin/ffmpeg");
     expect(resolveSystemBin("ffmpeg")).toBeNull();
+    expect(resolveSystemBin("ffmpeg", { trust: "strict" })).toBeNull();
   });
 
   it("returns null when binary is not in any trusted directory", () => {
@@ -67,6 +69,38 @@ describe("resolveSystemBin", () => {
     );
     expect(resolveSystemBin("ffmpeg")).toBeNull();
   });
+
+  if (process.platform === "darwin") {
+    it("resolves a binary in /opt/homebrew/bin with standard trust on macOS", () => {
+      executables.add("/opt/homebrew/bin/ffmpeg");
+      expect(resolveSystemBin("ffmpeg", { trust: "standard" })).toBe("/opt/homebrew/bin/ffmpeg");
+    });
+
+    it("resolves a binary in /usr/local/bin with standard trust on macOS", () => {
+      executables.add("/usr/local/bin/ffmpeg");
+      expect(resolveSystemBin("ffmpeg", { trust: "standard" })).toBe("/usr/local/bin/ffmpeg");
+    });
+
+    it("prefers /usr/bin over /opt/homebrew/bin with standard trust", () => {
+      executables.add("/usr/bin/ffmpeg");
+      executables.add("/opt/homebrew/bin/ffmpeg");
+      expect(resolveSystemBin("ffmpeg", { trust: "standard" })).toBe("/usr/bin/ffmpeg");
+    });
+
+    it("standard trust results do not poison the strict cache", () => {
+      executables.add("/opt/homebrew/bin/ffmpeg");
+      expect(resolveSystemBin("ffmpeg", { trust: "standard" })).toBe("/opt/homebrew/bin/ffmpeg");
+      expect(resolveSystemBin("ffmpeg")).toBeNull();
+    });
+
+    it("extraDirs composes with standard trust", () => {
+      const customDir = "/opt/custom/bin";
+      executables.add(`${customDir}/mytool`);
+      expect(resolveSystemBin("mytool", { trust: "standard", extraDirs: [customDir] })).toBe(
+        `${customDir}/mytool`,
+      );
+    });
+  }
 });
 
 describe("trusted directory list", () => {
@@ -134,8 +168,41 @@ describe("trusted directory list", () => {
   }
 
   if (process.platform === "darwin") {
-    it("does not include /opt/homebrew/bin on macOS", () => {
-      expect(_getTrustedDirs()).not.toContain("/opt/homebrew/bin");
+    it("does not include /opt/homebrew/bin in strict trust on macOS", () => {
+      expect(_getTrustedDirs("strict")).not.toContain("/opt/homebrew/bin");
+      expect(_getTrustedDirs("strict")).not.toContain("/usr/local/bin");
+    });
+
+    it("includes /opt/homebrew/bin and /usr/local/bin in standard trust on macOS", () => {
+      const dirs = _getTrustedDirs("standard");
+      expect(dirs).toContain("/opt/homebrew/bin");
+      expect(dirs).toContain("/usr/local/bin");
+    });
+
+    it("places Homebrew dirs after system dirs in standard trust", () => {
+      const dirs = [..._getTrustedDirs("standard")];
+      const usrBinIdx = dirs.indexOf("/usr/bin");
+      const brewIdx = dirs.indexOf("/opt/homebrew/bin");
+      const localIdx = dirs.indexOf("/usr/local/bin");
+      expect(usrBinIdx).toBeGreaterThanOrEqual(0);
+      expect(brewIdx).toBeGreaterThan(usrBinIdx);
+      expect(localIdx).toBeGreaterThan(usrBinIdx);
+    });
+
+    it("standard trust is a superset of strict trust on macOS", () => {
+      const strict = _getTrustedDirs("strict");
+      const standard = _getTrustedDirs("standard");
+      for (const dir of strict) {
+        expect(standard, `standard trust should include strict dir ${dir}`).toContain(dir);
+      }
+    });
+  }
+
+  if (process.platform !== "darwin") {
+    it("standard trust equals strict trust on non-darwin platforms", () => {
+      const strict = _getTrustedDirs("strict");
+      const standard = _getTrustedDirs("standard");
+      expect(standard).toEqual(strict);
     });
   }
 
