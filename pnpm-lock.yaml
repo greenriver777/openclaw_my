@@ -161,6 +161,9 @@ importers:
       uuid:
         specifier: ^13.0.0
         version: 13.0.0
+      venice-e2ee:
+        specifier: github:elkimek/venice-e2ee
+        version: https://codeload.github.com/elkimek/venice-e2ee/tar.gz/521536f5ff68fbcfda6ab896e823200d44ef1197
       ws:
         specifier: ^8.20.0
         version: 8.20.0
@@ -2133,6 +2136,9 @@ packages:
   '@noble/hashes@2.0.1':
     resolution: {integrity: sha512-XlOlEbQcE9fmuXxrVTXCTlG2nlRXa9Rj3rr5Ue/+tX+nmkgbX720YHh0VR3hBF9xDvwnb8D2shVGOwNx+ulArw==}
     engines: {node: '>= 20.19.0'}
+
+  '@noble/secp256k1@2.3.0':
+    resolution: {integrity: sha512-0TQed2gcBbIrh7Ccyw+y/uZQvbJwm7Ao4scBUxqpBCcsOlZG0O4KGfjtNAy/li4W8n1xt3dxrwJ0beZ2h2G6Kw==}
 
   '@node-llama-cpp/linux-arm64@3.18.1':
     resolution: {integrity: sha512-rXMgZxUay78FOJV/fJ67apYP9eElH5jd4df5YRKPlLhLHHchuOSyDn+qtyW/L/EnPzpogoLkmULqCkdXU39XsQ==}
@@ -6609,6 +6615,15 @@ packages:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
 
+  venice-e2ee@https://codeload.github.com/elkimek/venice-e2ee/tar.gz/521536f5ff68fbcfda6ab896e823200d44ef1197:
+    resolution: {tarball: https://codeload.github.com/elkimek/venice-e2ee/tar.gz/521536f5ff68fbcfda6ab896e823200d44ef1197}
+    version: 0.1.0
+    peerDependencies:
+      '@phala/dcap-qvl': ^0.3.9
+    peerDependenciesMeta:
+      '@phala/dcap-qvl':
+        optional: true
+
   vfile-message@4.0.3:
     resolution: {integrity: sha512-QTHzsGd1EhbZs4AsQ20JX1rC3cOlt/IWJruk893DfLRr57lcnOeMaWG4K0JrRta4mIJZKth2Au3mM3u03/JWKw==}
 
@@ -8714,6 +8729,8 @@ snapshots:
   '@noble/ed25519@3.0.1': {}
 
   '@noble/hashes@2.0.1': {}
+
+  '@noble/secp256k1@2.3.0': {}
 
   '@node-llama-cpp/linux-arm64@3.18.1':
     optional: true
@@ -13521,6 +13538,11 @@ snapshots:
   validate-npm-package-name@7.0.2: {}
 
   vary@1.1.2: {}
+
+  venice-e2ee@https://codeload.github.com/elkimek/venice-e2ee/tar.gz/521536f5ff68fbcfda6ab896e823200d44ef1197:
+    dependencies:
+      '@noble/hashes': 2.0.1
+      '@noble/secp256k1': 2.3.0
 
   vfile-message@4.0.3:
     dependencies:
