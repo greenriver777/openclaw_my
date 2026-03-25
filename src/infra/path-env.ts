@@ -81,14 +81,14 @@ function candidateBinDirs(opts: EnsureOpenClawPathOpts): { prepend: string[]; ap
     }
   }
 
-  // System-managed directories go in prepend so they take priority over
+  // Only immutable OS directories go in prepend so they take priority over
   // user-writable locations, preventing PATH hijack of system binaries.
-  prepend.push("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin");
+  prepend.push("/usr/bin", "/bin");
 
   // User-writable / package-manager directories are appended so they never
-  // shadow system binaries. (Defense-in-depth for CVE-2026-32009 / GHSA-5gj7-jf77-q2q2.)
-  // Brew dirs include env-controlled ($HOMEBREW_PREFIX) and home-relative
-  // (~/.linuxbrew) paths that could be attacker-writable.
+  // shadow trusted OS binaries.
+  // This includes Brew/Homebrew dirs, which are useful for finding `openclaw`
+  // in launchd/minimal environments but must not be treated as trusted.
   append.push(...resolveBrewPathDirs({ homeDir }));
   const miseDataDir = process.env.MISE_DATA_DIR ?? path.join(homeDir, ".local", "share", "mise");
   const miseShims = path.join(miseDataDir, "shims");

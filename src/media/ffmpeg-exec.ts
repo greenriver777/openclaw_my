@@ -28,8 +28,7 @@ function requireSystemBin(name: string): string {
   const resolved = resolveSystemBin(name);
   if (!resolved) {
     throw new Error(
-      `${name} not found in trusted system directories. ` +
-        "Install it via your system package manager (e.g. brew install ffmpeg).",
+      `${name} not found in trusted system directories. Install it in an OS-managed location.`,
     );
   }
   return resolved;

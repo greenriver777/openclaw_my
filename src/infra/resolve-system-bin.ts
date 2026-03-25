@@ -4,13 +4,7 @@ import path from "node:path";
 // Unix directories where OS-managed or system-installed binaries live.
 // User-writable or package-manager-managed directories are excluded so that
 // attacker-planted binaries cannot shadow legitimate system executables.
-const UNIX_BASE_TRUSTED_DIRS = [
-  "/usr/bin",
-  "/bin",
-  "/usr/local/bin",
-  "/usr/sbin",
-  "/sbin",
-] as const;
+const UNIX_BASE_TRUSTED_DIRS = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"] as const;
 
 // Windows extensions to probe when searching for executables.
 const WIN_PATHEXT = [".exe", ".cmd", ".bat", ".com"] as const;
@@ -61,24 +55,23 @@ function buildWindowsTrustedDirs(): readonly string[] {
  * UNIX_BASE_TRUSTED_DIRS with platform/environment-specific paths.
  *
  * All paths added here must either be root-owned system directories or
- * Nix store paths (content-addressed and immutable).
+ * Nix store paths (content-addressed and immutable). Package-manager bins
+ * such as Homebrew and /usr/local/bin are intentionally excluded.
  */
 function buildUnixTrustedDirs(): readonly string[] {
   const dirs: string[] = [...UNIX_BASE_TRUSTED_DIRS];
   const platform = process.platform;
 
-  if (platform === "darwin") {
-    dirs.push("/opt/homebrew/bin");
-  }
-
-  // NixOS / Nix package manager: only trust profile paths under known
-  // root-owned Nix prefixes. NIX_PROFILES is env input and could be
-  // attacker-controlled, so arbitrary entries are rejected.
-  const NIX_TRUSTED_PREFIXES = ["/nix/", "/run/current-system/"];
+  // NIX_PROFILES is env input and often contains mutable per-user profiles.
+  // Only content-addressed store paths are trusted from the environment.
   if (process.env.NIX_PROFILES) {
     for (const profile of process.env.NIX_PROFILES.split(" ")) {
-      const resolved = path.resolve(profile.trim());
-      if (resolved && NIX_TRUSTED_PREFIXES.some((p) => resolved.startsWith(p))) {
+      const trimmed = profile.trim();
+      if (!trimmed || !path.isAbsolute(trimmed)) {
+        continue;
+      }
+      const resolved = path.resolve(trimmed);
+      if (resolved.startsWith("/nix/store/")) {
         dirs.push(path.join(resolved, "bin"));
       }
     }

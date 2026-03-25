@@ -19,9 +19,14 @@ describe("resolveSystemBin", () => {
     expect(resolveSystemBin("ffmpeg")).toBe("/usr/bin/ffmpeg");
   });
 
-  it("resolves a binary found in /usr/local/bin", () => {
+  it("does NOT resolve a binary found in /usr/local/bin by default", () => {
     executables.add("/usr/local/bin/openssl");
-    expect(resolveSystemBin("openssl")).toBe("/usr/local/bin/openssl");
+    expect(resolveSystemBin("openssl")).toBeNull();
+  });
+
+  it("does NOT resolve a binary found in /opt/homebrew/bin by default", () => {
+    executables.add("/opt/homebrew/bin/ffmpeg");
+    expect(resolveSystemBin("ffmpeg")).toBeNull();
   });
 
   it("returns null when binary is not in any trusted directory", () => {
@@ -74,13 +79,13 @@ describe("trusted directory list", () => {
   });
 
   if (process.platform !== "win32") {
-    it("includes base Unix system directories", () => {
+    it("includes base Unix system directories only", () => {
       const dirs = _getTrustedDirs();
       expect(dirs).toContain("/usr/bin");
       expect(dirs).toContain("/bin");
-      expect(dirs).toContain("/usr/local/bin");
       expect(dirs).toContain("/usr/sbin");
       expect(dirs).toContain("/sbin");
+      expect(dirs).not.toContain("/usr/local/bin");
     });
 
     it("includes default Nix profile paths", () => {
@@ -89,14 +94,13 @@ describe("trusted directory list", () => {
       expect(dirs).toContain("/nix/var/nix/profiles/default/bin");
     });
 
-    it("includes NIX_PROFILES entries under /nix/ or /run/current-system/", () => {
+    it("includes NIX_PROFILES entries only when they are direct store paths", () => {
       const saved = process.env.NIX_PROFILES;
       try {
-        process.env.NIX_PROFILES = "/nix/var/nix/profiles/default /run/current-system/sw";
+        process.env.NIX_PROFILES = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-ffmpeg-7.1";
         _resetResolveSystemBin((p: string) => executables.has(path.resolve(p)));
         const dirs = _getTrustedDirs();
-        expect(dirs).toContain("/nix/var/nix/profiles/default/bin");
-        expect(dirs).toContain("/run/current-system/sw/bin");
+        expect(dirs).toContain("/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-ffmpeg-7.1/bin");
       } finally {
         if (saved === undefined) {
           delete process.env.NIX_PROFILES;
@@ -107,15 +111,16 @@ describe("trusted directory list", () => {
       }
     });
 
-    it("rejects NIX_PROFILES entries outside trusted Nix prefixes", () => {
+    it("rejects mutable or non-store NIX_PROFILES entries", () => {
       const saved = process.env.NIX_PROFILES;
       try {
         process.env.NIX_PROFILES =
-          "/tmp/evil /home/user/.nix-profile /nix/var/nix/profiles/default";
+          "/tmp/evil /home/user/.nix-profile /nix/var/nix/profiles/per-user/alice/profile /nix/var/nix/profiles/default";
         _resetResolveSystemBin((p: string) => executables.has(path.resolve(p)));
         const dirs = _getTrustedDirs();
         expect(dirs).not.toContain("/tmp/evil/bin");
         expect(dirs).not.toContain("/home/user/.nix-profile/bin");
+        expect(dirs).not.toContain("/nix/var/nix/profiles/per-user/alice/profile/bin");
         expect(dirs).toContain("/nix/var/nix/profiles/default/bin");
       } finally {
         if (saved === undefined) {
@@ -129,8 +134,8 @@ describe("trusted directory list", () => {
   }
 
   if (process.platform === "darwin") {
-    it("includes /opt/homebrew/bin on macOS", () => {
-      expect(_getTrustedDirs()).toContain("/opt/homebrew/bin");
+    it("does not include /opt/homebrew/bin on macOS", () => {
+      expect(_getTrustedDirs()).not.toContain("/opt/homebrew/bin");
     });
   }
 

@@ -45,8 +45,7 @@ async function generateSelfSignedCert(params: {
   const opensslBin = resolveSystemBin("openssl");
   if (!opensslBin) {
     throw new Error(
-      "openssl not found in trusted system directories. " +
-        "Install it via your system package manager.",
+      "openssl not found in trusted system directories. Install it in an OS-managed location.",
     );
   }
   await execFileAsync(opensslBin, [

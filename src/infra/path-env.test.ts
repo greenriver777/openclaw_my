@@ -277,6 +277,29 @@ describe("ensureOpenClawCliOnPath", () => {
     }
   });
 
+  it("appends Homebrew dirs after immutable OS dirs", () => {
+    const { tmp, appCli } = setupAppCliRoot("case-homebrew-after-system");
+    setDir("/opt/homebrew/bin");
+    setDir("/usr/local/bin");
+
+    process.env.PATH = "/usr/bin:/bin";
+    delete process.env.OPENCLAW_PATH_BOOTSTRAPPED;
+    delete process.env.HOMEBREW_PREFIX;
+    delete process.env.HOMEBREW_BREW_FILE;
+    delete process.env.XDG_BIN_HOME;
+
+    const updated = bootstrapPath({
+      execPath: appCli,
+      cwd: tmp,
+      homeDir: tmp,
+      platform: "darwin",
+    });
+    const usrBinIndex = updated.indexOf("/usr/bin");
+    expect(usrBinIndex).toBeGreaterThanOrEqual(0);
+    expect(updated.indexOf("/opt/homebrew/bin")).toBeGreaterThan(usrBinIndex);
+    expect(updated.indexOf("/usr/local/bin")).toBeGreaterThan(usrBinIndex);
+  });
+
   it("appends Linuxbrew dirs after system dirs", () => {
     const tmp = abs("/tmp/openclaw-path/case-linuxbrew");
     const execDir = path.join(tmp, "exec");
