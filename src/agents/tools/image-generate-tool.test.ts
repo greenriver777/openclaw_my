@@ -609,6 +609,57 @@ describe("createImageGenerateTool", () => {
     expect(generateImage).not.toHaveBeenCalled();
   });
 
+  it("rejects counts that exceed configured fallback provider limits before runtime", async () => {
+    vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
+      createXaiEditProvider(),
+      {
+        id: "openai",
+        defaultModel: "gpt-image-1",
+        models: ["gpt-image-1"],
+        capabilities: {
+          generate: {
+            maxCount: 4,
+            supportsSize: true,
+            supportsAspectRatio: true,
+          },
+          edit: {
+            enabled: false,
+            maxInputImages: 0,
+          },
+        },
+        generateImage: vi.fn(async () => {
+          throw new Error("not used");
+        }),
+      },
+    ]);
+    const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage");
+
+    const tool = requireImageGenerateTool(
+      createImageGenerateTool({
+        config: {
+          agents: {
+            defaults: {
+              imageGenerationModel: {
+                primary: "xai/grok-imagine-image",
+                fallbacks: ["openai/gpt-image-1"],
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    await expect(
+      tool.execute("call-xai-fallback-count", {
+        prompt: "A set of ten variations on the same scene.",
+        count: 10,
+      }),
+    ).rejects.toThrow(
+      "openai fallback generate supports at most 4 output images. Reduce count or remove that fallback.",
+    );
+    expect(generateImage).not.toHaveBeenCalled();
+  });
+
   it("rejects unsupported provider-specific edit aspect ratio overrides before runtime", async () => {
     vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
       createFalEditProvider({ aspectRatios: ["1:1", "16:9"] }),
