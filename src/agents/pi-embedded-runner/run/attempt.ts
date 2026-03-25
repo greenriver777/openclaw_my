@@ -2290,16 +2290,13 @@ export async function runEmbeddedAttempt(
       }
 
       const fallbackProviderConfig = params.config?.models?.providers?.[providerIdForNumCtx];
-      activeSession.agent.streamFn = wrapStreamFnWithReActFallback(
-        activeSession.agent.streamFn,
-        {
-          modelId: params.modelId,
-          providerType: fallbackProviderConfig?.api ?? providerIdForNumCtx,
-          toolFallback: fallbackProviderConfig?.toolFallback,
-          reactProfile: fallbackProviderConfig?.reactProfile,
-          configDir: resolveStateDir(),
-        }
-      );
+      activeSession.agent.streamFn = wrapStreamFnWithReActFallback(activeSession.agent.streamFn, {
+        modelId: params.modelId,
+        providerType: fallbackProviderConfig?.api ?? providerIdForNumCtx,
+        toolFallback: fallbackProviderConfig?.toolFallback,
+        reactProfile: fallbackProviderConfig?.reactProfile,
+        configDir: resolveStateDir(),
+      });
 
       const { effectiveExtraParams } = applyExtraParamsToAgent(
         activeSession.agent,
