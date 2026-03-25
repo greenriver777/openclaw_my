@@ -96,8 +96,11 @@ function buildUnixTrustedDirs(trust: SystemBinTrust): readonly string[] {
       }
     }
   }
+  // NixOS system profile path. This is distinct from user/profile symlink
+  // layers such as /nix/var/nix/profiles/default, which may be mutable on
+  // single-user installs and are therefore excluded from the default trust set.
+  // Callers that intentionally rely on such paths must opt in via extraDirs.
   dirs.push("/run/current-system/sw/bin");
-  dirs.push("/nix/var/nix/profiles/default/bin");
 
   if (platform === "linux") {
     dirs.push("/snap/bin");

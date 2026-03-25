@@ -124,10 +124,10 @@ describe("trusted directory list", () => {
       expect(dirs).not.toContain("/usr/local/bin");
     });
 
-    it("includes default Nix profile paths", () => {
+    it("includes only immutable or system-managed default Nix paths", () => {
       const dirs = _getTrustedDirs();
       expect(dirs).toContain("/run/current-system/sw/bin");
-      expect(dirs).toContain("/nix/var/nix/profiles/default/bin");
+      expect(dirs).not.toContain("/nix/var/nix/profiles/default/bin");
     });
 
     it("includes NIX_PROFILES entries only when they are direct store paths", () => {
@@ -157,7 +157,7 @@ describe("trusted directory list", () => {
         expect(dirs).not.toContain("/tmp/evil/bin");
         expect(dirs).not.toContain("/home/user/.nix-profile/bin");
         expect(dirs).not.toContain("/nix/var/nix/profiles/per-user/alice/profile/bin");
-        expect(dirs).toContain("/nix/var/nix/profiles/default/bin");
+        expect(dirs).not.toContain("/nix/var/nix/profiles/default/bin");
       } finally {
         if (saved === undefined) {
           delete process.env.NIX_PROFILES;
