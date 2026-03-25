@@ -17,6 +17,7 @@ import {
   resolveWhatsAppGroupToolPolicy,
 } from "./group-policy.js";
 import { looksLikeWhatsAppTargetId, normalizeWhatsAppMessagingTarget } from "./normalize.js";
+import { resolveWhatsAppRetryConfig, withWhatsAppSendRetry } from "./outbound-retry.js";
 import {
   createActionGate,
   createWhatsAppOutboundBase,
@@ -70,6 +71,8 @@ export const whatsappPlugin: ChannelPlugin<ResolvedWhatsAppAccount> =
           await getWhatsAppRuntime().channel.whatsapp.sendMessageWhatsApp(...args),
         sendPollWhatsApp: async (...args) =>
           await getWhatsAppRuntime().channel.whatsapp.sendPollWhatsApp(...args),
+        wrapSend: (fn, label, cfg, accountId) =>
+          withWhatsAppSendRetry(fn, label, resolveWhatsAppRetryConfig(cfg, accountId)),
         shouldLogVerbose: () => getWhatsAppRuntime().logging.shouldLogVerbose(),
         resolveTarget: ({ to, allowFrom, mode }) =>
           resolveWhatsAppOutboundTarget({ to, allowFrom, mode }),
