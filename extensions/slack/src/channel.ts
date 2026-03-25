@@ -22,6 +22,7 @@ import {
 } from "openclaw/plugin-sdk/outbound-runtime";
 import {
   buildOutboundBaseSessionKey,
+  normalizeAccountId,
   normalizeOutboundThreadId,
   resolveThreadSessionKeys,
   type RoutePeer,
@@ -560,8 +561,8 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
         if (requestChannel !== "slack") {
           return false;
         }
-        const targetAccountId = target.accountId?.trim();
-        const sourceAccountId = request.request.turnSourceAccountId?.trim();
+        const targetAccountId = normalizeAccountId(target.accountId);
+        const sourceAccountId = normalizeAccountId(request.request.turnSourceAccountId);
         // Only suppress if the target account matches the source account (or
         // both are unset). In multi-account setups a cross-account forward
         // should not be suppressed since the native handler skips mismatches.
