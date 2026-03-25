@@ -129,8 +129,15 @@ export function scheduleFollowupDrain(
             summary,
             renderItem: (item, idx) => `---\nQueued #${idx + 1}\n${item.prompt}`.trim(),
           });
+          // Join individual rawBody values so plugins can still access the
+          // original user texts even when collect mode batches them.
+          const collectedRawBody = items
+            .map((i) => i.rawBody)
+            .filter(Boolean)
+            .join("\n\n");
           await effectiveRunFollowup({
             prompt,
+            rawBody: collectedRawBody || undefined,
             run,
             enqueuedAt: Date.now(),
             ...routing,
