@@ -1089,14 +1089,37 @@ export const chatHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const { sessionKey, limit } = params as {
+    const { sessionKey, limit, before } = params as {
       sessionKey: string;
       limit?: number;
+      before?: string;
     };
     const { cfg, storePath, entry } = loadSessionEntry(sessionKey);
     const sessionId = entry?.sessionId;
-    const rawMessages =
+    let rawMessages =
       sessionId && storePath ? readSessionMessages(sessionId, storePath, entry?.sessionFile) : [];
+
+    // Save all messages BEFORE filtering to check for earlier messages
+    const allMessages = [...rawMessages] as Array<{ timestamp?: number | string }>;
+
+    // Pagination: filter messages before the cursor
+    if (before) {
+      const beforeTs = parseInt(before, 10);
+      if (!isNaN(beforeTs)) {
+        rawMessages = (rawMessages as Array<{ timestamp?: number | string }>).filter((msg) => {
+          const ts = msg.timestamp;
+          // Keep messages without timestamps - they're always included
+          if (ts === undefined || ts === null) {
+            return true;
+          }
+          // Handle both number and string timestamps
+          const tsNum = typeof ts === "number" ? ts : new Date(ts).getTime();
+          // Use strictly less-than to avoid including cursor message (prevents duplicates)
+          return !isNaN(tsNum) && tsNum < beforeTs;
+        });
+      }
+    }
+
     const hardMax = 1000;
     const defaultLimit = 200;
     const requested = typeof limit === "number" ? limit : defaultLimit;
@@ -1132,6 +1155,45 @@ export const chatHandlers: GatewayRequestHandlers = {
       });
     }
     const verboseLevel = entry?.verboseLevel ?? cfg.agents?.defaults?.verboseDefault;
+
+    // Generate cursor and hasMore from the actual delivered messages
+    const deliveredMessages = bounded.messages as Array<{ timestamp?: number | string }>;
+    // Use delivered (not sliced) for cursor calculation to avoid missing messages dropped by size capping
+    const oldestDelivered = deliveredMessages.length > 0 ? deliveredMessages[0] : null;
+    const cursorTimestamp = oldestDelivered?.timestamp;
+    const cursor =
+      cursorTimestamp !== undefined && cursorTimestamp !== null
+        ? String(
+            typeof cursorTimestamp === "number"
+              ? cursorTimestamp
+              : new Date(cursorTimestamp).getTime(),
+          )
+        : null;
+
+    // hasMore: check if there are messages earlier than the current cursor OR if size capping dropped messages
+    let hasMore = false;
+    if (cursor !== null && cursorTimestamp !== undefined) {
+      const cursorTs =
+        typeof cursorTimestamp === "number" ? cursorTimestamp : new Date(cursorTimestamp).getTime();
+      // Check if there are any messages in allMessages that are earlier than cursor
+      const hasEarlierMessages = allMessages.some((msg) => {
+        const ts = msg.timestamp;
+        if (ts === undefined || ts === null) {
+          return false; // Messages without timestamp don't count as "earlier"
+        }
+        const tsNum = typeof ts === "number" ? ts : new Date(ts).getTime();
+        return !isNaN(tsNum) && tsNum < cursorTs;
+      });
+      // Also check if size capping dropped messages from the current page
+      const hasDroppedMessages = deliveredMessages.length < sliced.length;
+      hasMore = hasEarlierMessages || hasDroppedMessages;
+    }
+
+    // Debug logging for pagination
+    context.logGateway.debug(
+      `[chat.history pagination] rawMessages=${rawMessages.length} sliced=${sliced.length} delivered=${deliveredMessages.length} cursor=${cursor} hasMore=${hasMore} oldestTimestamp=${cursorTimestamp}`,
+    );
+
     respond(true, {
       sessionKey,
       sessionId,
@@ -1139,6 +1201,8 @@ export const chatHandlers: GatewayRequestHandlers = {
       thinkingLevel,
       fastMode: entry?.fastMode,
       verboseLevel,
+      cursor,
+      hasMore,
     });
   },
   "chat.abort": ({ params, respond, context, client }) => {

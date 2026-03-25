@@ -96,6 +96,8 @@ export type ChatProps = {
   onQueueRemove: (id: string) => void;
   onNewSession: () => void;
   onClearHistory?: () => void;
+  chatHistoryHasMore?: boolean;
+  onLoadMoreHistory?: () => void;
   agentsList: {
     agents: Array<{ id: string; name?: string; identity?: { name?: string; avatarUrl?: string } }>;
     defaultId?: string;
@@ -944,6 +946,21 @@ export function renderChat(props: ChatProps) {
             `
           : nothing
       }
+      ${
+        props.chatHistoryHasMore && !isEmpty
+          ? html`
+              <div class="chat-load-more">
+                <button
+                  class="btn btn--ghost chat-load-more__button"
+                  @click=${props.onLoadMoreHistory}
+                  ?disabled=${props.loading}
+                >
+                  ${props.loading ? "Loading..." : "Load earlier messages"}
+                </button>
+              </div>
+            `
+          : nothing
+      }
       ${repeat(
         chatItems,
         (item) => item.key,
@@ -1373,7 +1390,7 @@ export function renderChat(props: ChatProps) {
   `;
 }
 
-const CHAT_HISTORY_RENDER_LIMIT = 200;
+const CHAT_HISTORY_RENDER_LIMIT = 2000;
 
 function groupMessages(items: ChatItem[]): Array<ChatItem | MessageGroup> {
   const result: Array<ChatItem | MessageGroup> = [];
