@@ -38,10 +38,11 @@ import {
 } from "./tool-runtime.helpers.js";
 
 const DEFAULT_COUNT = 1;
-const MAX_COUNT = 4;
+const MAX_COUNT = 10;
 const MAX_INPUT_IMAGES = 5;
 const DEFAULT_RESOLUTION: ImageGenerationResolution = "1K";
 const SUPPORTED_ASPECT_RATIOS = new Set([
+  "auto",
   "1:1",
   "2:3",
   "3:2",
@@ -49,9 +50,15 @@ const SUPPORTED_ASPECT_RATIOS = new Set([
   "4:3",
   "4:5",
   "5:4",
+  "2:1",
+  "1:2",
   "9:16",
   "16:9",
   "21:9",
+  "19.5:9",
+  "9:19.5",
+  "20:9",
+  "9:20",
 ]);
 
 const ImageGenerateToolSchema = Type.Object({
@@ -90,7 +97,7 @@ const ImageGenerateToolSchema = Type.Object({
   aspectRatio: Type.Optional(
     Type.String({
       description:
-        "Optional aspect ratio hint: 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, or 21:9.",
+        "Optional aspect ratio hint: auto, 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 2:1, 1:2, 9:16, 16:9, 21:9, 19.5:9, 9:19.5, 20:9, or 9:20.",
     }),
   ),
   resolution: Type.Optional(
@@ -202,7 +209,7 @@ function normalizeAspectRatio(raw: string | undefined): string | undefined {
     return normalized;
   }
   throw new ToolInputError(
-    "aspectRatio must be one of 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, or 21:9",
+    "aspectRatio must be one of auto, 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 2:1, 1:2, 9:16, 16:9, 21:9, 19.5:9, 9:19.5, 20:9, or 9:20",
   );
 }
 
@@ -236,22 +243,35 @@ function normalizeReferenceImages(args: Record<string, unknown>): string[] {
   return normalized;
 }
 
-function resolveSelectedImageGenerationProvider(params: {
+function resolveImageGenerationCandidateProviders(params: {
   config?: OpenClawConfig;
   imageGenerationModelConfig: ToolModelConfig;
   modelOverride?: string;
-}): ImageGenerationProvider | undefined {
-  const selectedRef =
-    parseImageGenerationModelRef(params.modelOverride) ??
-    parseImageGenerationModelRef(params.imageGenerationModelConfig.primary);
-  if (!selectedRef) {
-    return undefined;
+}): ImageGenerationProvider[] {
+  const configuredProviders = listRuntimeImageGenerationProviders({ config: params.config });
+  const candidates = [
+    params.modelOverride,
+    params.imageGenerationModelConfig.primary,
+    ...(params.imageGenerationModelConfig.fallbacks ?? []),
+  ];
+  const resolved: ImageGenerationProvider[] = [];
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    const selectedRef = parseImageGenerationModelRef(candidate);
+    if (!selectedRef) {
+      continue;
+    }
+    const provider = configuredProviders.find(
+      (entry) =>
+        entry.id === selectedRef.provider || (entry.aliases ?? []).includes(selectedRef.provider),
+    );
+    if (!provider || seen.has(provider.id)) {
+      continue;
+    }
+    seen.add(provider.id);
+    resolved.push(provider);
   }
-  return listRuntimeImageGenerationProviders({ config: params.config }).find(
-    (provider) =>
-      provider.id === selectedRef.provider ||
-      (provider.aliases ?? []).includes(selectedRef.provider),
-  );
+  return resolved;
 }
 
 function validateImageGenerationCapabilities(params: {
@@ -329,6 +349,26 @@ function validateImageGenerationCapabilities(params: {
     ) {
       throw new ToolInputError(
         `${provider.id} ${isEdit ? "edit" : "generate"} resolution must be one of ${geometry?.resolutions?.join("/")}.`,
+      );
+    }
+  }
+}
+
+function validateImageGenerationFallbackCountCapabilities(params: {
+  providers: ImageGenerationProvider[];
+  count: number;
+  inputImageCount: number;
+}) {
+  const isEdit = params.inputImageCount > 0;
+  for (const provider of params.providers.slice(1)) {
+    const modeCaps = isEdit ? provider.capabilities.edit : provider.capabilities.generate;
+    if (isEdit && !provider.capabilities.edit.enabled) {
+      continue;
+    }
+    const maxCount = modeCaps.maxCount ?? MAX_COUNT;
+    if (params.count > maxCount) {
+      throw new ToolInputError(
+        `${provider.id} fallback ${isEdit ? "edit" : "generate"} supports at most ${maxCount} output image${maxCount === 1 ? "" : "s"}. Reduce count or remove that fallback.`,
       );
     }
   }
@@ -462,6 +502,31 @@ async function inferResolutionFromInputImages(
   return DEFAULT_RESOLUTION;
 }
 
+function clampInferredResolutionToProvider(params: {
+  resolution: ImageGenerationResolution;
+  provider: ImageGenerationProvider | undefined;
+}): ImageGenerationResolution {
+  const supported = params.provider?.capabilities.geometry?.resolutions;
+  if (!Array.isArray(supported) || supported.length === 0) {
+    return params.resolution;
+  }
+
+  const ordered: ImageGenerationResolution[] = ["1K", "2K", "4K"];
+  const targetIndex = ordered.indexOf(params.resolution);
+  if (targetIndex < 0) {
+    return params.resolution;
+  }
+
+  for (let index = targetIndex; index >= 0; index -= 1) {
+    const candidate = ordered[index];
+    if (supported.includes(candidate)) {
+      return candidate;
+    }
+  }
+
+  return params.resolution;
+}
+
 export function createImageGenerateTool(options?: {
   config?: OpenClawConfig;
   agentDir?: string;
@@ -558,18 +623,26 @@ export function createImageGenerateTool(options?: {
         sandboxConfig,
       });
       const inputImages = loadedReferenceImages.map((entry) => entry.sourceImage);
-      const resolution =
+      const candidateProviders = resolveImageGenerationCandidateProviders({
+        config: effectiveCfg,
+        imageGenerationModelConfig,
+        modelOverride: model,
+      });
+      const selectedProvider = candidateProviders[0];
+      const inferredResolution =
         explicitResolution ??
         (size
           ? undefined
           : inputImages.length > 0
             ? await inferResolutionFromInputImages(inputImages)
             : undefined);
-      const selectedProvider = resolveSelectedImageGenerationProvider({
-        config: effectiveCfg,
-        imageGenerationModelConfig,
-        modelOverride: model,
-      });
+      const resolution =
+        inferredResolution && !explicitResolution
+          ? clampInferredResolutionToProvider({
+              resolution: inferredResolution,
+              provider: selectedProvider,
+            })
+          : inferredResolution;
       validateImageGenerationCapabilities({
         provider: selectedProvider,
         count,
@@ -577,6 +650,11 @@ export function createImageGenerateTool(options?: {
         size,
         aspectRatio,
         resolution,
+      });
+      validateImageGenerationFallbackCountCapabilities({
+        providers: candidateProviders,
+        count,
+        inputImageCount: inputImages.length,
       });
 
       const result = await generateImage({

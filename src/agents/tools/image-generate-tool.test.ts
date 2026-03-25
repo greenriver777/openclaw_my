@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as imageGenerationRuntime from "../../image-generation/runtime.js";
+import type { ImageGenerationResolution } from "../../image-generation/types.js";
 import * as imageOps from "../../media/image-ops.js";
 import * as mediaStore from "../../media/store.js";
 import * as webMedia from "../../media/web-media.js";
@@ -155,6 +156,36 @@ function createFalEditProvider(params?: {
             },
           }
         : {}),
+    },
+    generateImage: vi.fn(async () => {
+      throw new Error("not used");
+    }),
+  };
+}
+
+function createXaiEditProvider() {
+  return {
+    id: "xai",
+    aliases: ["xai-images"],
+    defaultModel: "grok-imagine-image",
+    models: ["grok-imagine-image", "grok-imagine-image-pro"],
+    capabilities: {
+      generate: {
+        maxCount: 10,
+        supportsAspectRatio: true,
+        supportsResolution: true,
+      },
+      edit: {
+        enabled: true,
+        maxCount: 10,
+        maxInputImages: 5,
+        supportsAspectRatio: true,
+        supportsResolution: true,
+      },
+      geometry: {
+        resolutions: ["1K", "2K"] as ImageGenerationResolution[],
+        aspectRatios: ["1:1", "16:9", "3:2"],
+      },
     },
     generateImage: vi.fn(async () => {
       throw new Error("not used");
@@ -347,8 +378,8 @@ describe("createImageGenerateTool", () => {
       throw new Error("expected image_generate tool");
     }
 
-    await expect(tool.execute("call-2", { prompt: "too many cats", count: 5 })).rejects.toThrow(
-      "count must be between 1 and 4",
+    await expect(tool.execute("call-2", { prompt: "too many cats", count: 11 })).rejects.toThrow(
+      "count must be between 1 and 10",
     );
   });
 
@@ -401,6 +432,27 @@ describe("createImageGenerateTool", () => {
     expect(generateImage.mock.calls[0]?.[0].inputImages).toHaveLength(5);
   });
 
+  it("clamps inferred edit resolution to the selected provider's supported max", async () => {
+    vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
+      createXaiEditProvider(),
+    ]);
+    const generateImage = stubEditedImageFlow({ width: 4032, height: 3024 });
+    const tool = createToolWithPrimaryImageModel("xai/grok-imagine-image", {
+      workspaceDir: process.cwd(),
+    });
+
+    await tool.execute("call-xai-edit", {
+      prompt: "Keep the composition, replace the background lighting.",
+      image: "./fixtures/reference.png",
+    });
+
+    expect(generateImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resolution: "2K",
+      }),
+    );
+  });
+
   it("rejects unsupported aspect ratios", async () => {
     const tool = createImageGenerateTool({
       config: {
@@ -422,7 +474,7 @@ describe("createImageGenerateTool", () => {
     await expect(
       tool.execute("call-bad-aspect", { prompt: "portrait", aspectRatio: "7:5" }),
     ).rejects.toThrow(
-      "aspectRatio must be one of 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, or 21:9",
+      "aspectRatio must be one of auto, 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 2:1, 1:2, 9:16, 16:9, 21:9, 19.5:9, 9:19.5, 20:9, or 9:20",
     );
   });
 
@@ -555,6 +607,113 @@ describe("createImageGenerateTool", () => {
       }),
     ).rejects.toThrow("fal edit supports at most 1 reference image");
     expect(generateImage).not.toHaveBeenCalled();
+  });
+
+  it("rejects counts that exceed configured fallback provider limits before runtime", async () => {
+    vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
+      createXaiEditProvider(),
+      {
+        id: "openai",
+        defaultModel: "gpt-image-1",
+        models: ["gpt-image-1"],
+        capabilities: {
+          generate: {
+            maxCount: 4,
+            supportsSize: true,
+            supportsAspectRatio: true,
+          },
+          edit: {
+            enabled: false,
+            maxInputImages: 0,
+          },
+        },
+        generateImage: vi.fn(async () => {
+          throw new Error("not used");
+        }),
+      },
+    ]);
+    const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage");
+
+    const tool = requireImageGenerateTool(
+      createImageGenerateTool({
+        config: {
+          agents: {
+            defaults: {
+              imageGenerationModel: {
+                primary: "xai/grok-imagine-image",
+                fallbacks: ["openai/gpt-image-1"],
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    await expect(
+      tool.execute("call-xai-fallback-count", {
+        prompt: "A set of ten variations on the same scene.",
+        count: 10,
+      }),
+    ).rejects.toThrow(
+      "openai fallback generate supports at most 4 output images. Reduce count or remove that fallback.",
+    );
+    expect(generateImage).not.toHaveBeenCalled();
+  });
+
+  it("allows edit flows when a fallback provider does not support edits", async () => {
+    vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
+      createXaiEditProvider(),
+      {
+        id: "openai",
+        defaultModel: "gpt-image-1",
+        models: ["gpt-image-1"],
+        capabilities: {
+          generate: {
+            maxCount: 4,
+            supportsSize: true,
+            supportsAspectRatio: true,
+          },
+          edit: {
+            enabled: false,
+            maxInputImages: 0,
+          },
+        },
+        generateImage: vi.fn(async () => {
+          throw new Error("not used");
+        }),
+      },
+    ]);
+    const generateImage = stubEditedImageFlow({ width: 3200, height: 1800 });
+    const tool = requireImageGenerateTool(
+      createImageGenerateTool({
+        config: {
+          agents: {
+            defaults: {
+              imageGenerationModel: {
+                primary: "xai/grok-imagine-image",
+                fallbacks: ["openai/gpt-image-1"],
+              },
+            },
+          },
+        },
+        workspaceDir: process.cwd(),
+      }),
+    );
+
+    await expect(
+      tool.execute("call-xai-edit-fallback-disabled", {
+        prompt: "Keep the subject, change the lighting.",
+        image: "./fixtures/reference.png",
+        count: 1,
+      }),
+    ).resolves.toBeDefined();
+
+    expect(generateImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        count: 1,
+        resolution: "2K",
+      }),
+    );
   });
 
   it("rejects unsupported provider-specific edit aspect ratio overrides before runtime", async () => {

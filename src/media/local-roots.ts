@@ -16,6 +16,39 @@ const HTTP_URL_RE = /^https?:\/\//i;
 const DATA_URL_RE = /^data:/i;
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/;
 
+function isLocalFileUrlHost(hostname: string): boolean {
+  return hostname === "" || hostname.toLowerCase() === "localhost";
+}
+
+function resolveFileUrlPath(source: string): string | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(source);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "file:" || !isLocalFileUrlHost(parsed.hostname)) {
+    return undefined;
+  }
+  try {
+    return safeFileURLToPath(source);
+  } catch {
+    let normalizedPathname: string;
+    try {
+      normalizedPathname = decodeURIComponent(parsed.pathname).replace(/\\/g, "/");
+    } catch {
+      return undefined;
+    }
+    if (!normalizedPathname.startsWith("/")) {
+      return undefined;
+    }
+    if (process.platform === "win32" && /^\/[A-Za-z]:\//.test(normalizedPathname)) {
+      return path.win32.normalize(normalizedPathname.slice(1));
+    }
+    return path.resolve(normalizedPathname);
+  }
+}
+
 function resolveCachedPreferredTmpDir(): string {
   if (!cachedPreferredTmpDir) {
     cachedPreferredTmpDir = resolvePreferredOpenClawTmpDir();
@@ -66,11 +99,7 @@ function resolveLocalMediaPath(source: string): string | undefined {
     return undefined;
   }
   if (trimmed.startsWith("file://")) {
-    try {
-      return safeFileURLToPath(trimmed);
-    } catch {
-      return undefined;
-    }
+    return resolveFileUrlPath(trimmed);
   }
   if (trimmed.startsWith("~")) {
     return resolveUserPath(trimmed);

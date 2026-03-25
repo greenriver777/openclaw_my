@@ -165,7 +165,9 @@ describe("config io paths", () => {
     if (!parsedVersion) {
       throw new Error(`Unable to parse VERSION: ${VERSION}`);
     }
-    const touchedVersion = `${parsedVersion.major}.${parsedVersion.minor}.${parsedVersion.patch}-${(parsedVersion.revision ?? 0) + 1}`;
+    const touchedVersion = parsedVersion.prerelease?.length
+      ? `${parsedVersion.major}.${parsedVersion.minor}.${parsedVersion.patch}-beta.1`
+      : `${parsedVersion.major}.${parsedVersion.minor}.${parsedVersion.patch}-${(parsedVersion.revision ?? 0) + 1}`;
 
     await withTempHome(async (home) => {
       const configDir = path.join(home, ".openclaw");
