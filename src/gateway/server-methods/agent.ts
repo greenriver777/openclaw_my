@@ -148,9 +148,23 @@ function dispatchAgentRunFromGateway(params: {
   idempotencyKey: string;
   respond: GatewayRequestHandlerOptions["respond"];
   context: GatewayRequestHandlerOptions["context"];
+  sessionKey?: string;
 }) {
-  void agentCommandFromIngress(params.ingressOpts, defaultRuntime, params.context.deps)
+  const controller = new AbortController();
+  params.context.chatAbortControllers.set(params.runId, {
+    controller,
+    sessionKey: params.sessionKey ?? "",
+    sessionId: params.ingressOpts.sessionId ?? "",
+    startedAtMs: Date.now(),
+    expiresAtMs: Date.now() + 30 * 60 * 1000,
+  });
+  void agentCommandFromIngress(
+    { ...params.ingressOpts, abortSignal: controller.signal },
+    defaultRuntime,
+    params.context.deps,
+  )
     .then((result) => {
+      params.context.chatAbortControllers.delete(params.runId);
       const payload = {
         runId: params.runId,
         status: "ok" as const,
@@ -171,6 +185,7 @@ function dispatchAgentRunFromGateway(params: {
       params.respond(true, payload, undefined, { runId: params.runId });
     })
     .catch((err) => {
+      params.context.chatAbortControllers.delete(params.runId);
       const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
       const payload = {
         runId: params.runId,
@@ -724,6 +739,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       idempotencyKey: idem,
       respond,
       context,
+      sessionKey: resolvedSessionKey,
     });
   },
   "agent.identity.get": ({ params, respond }) => {
