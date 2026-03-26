@@ -29,6 +29,13 @@ import {
 import type { StoredConversationReference } from "../conversation-store.js";
 import { formatUnknownError } from "../errors.js";
 import {
+  resolveGraphToken,
+  fetchChannelMessage,
+  fetchThreadReplies,
+  stripHtmlTags,
+  resolveTeamGroupId,
+} from "../graph.js";
+import {
   extractMSTeamsConversationMessageId,
   extractMSTeamsQuoteInfo,
   normalizeMSTeamsConversationId,
@@ -94,6 +101,7 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
     attachments: MSTeamsAttachmentLike[];
     wasMentioned: boolean;
     implicitMention: boolean;
+    debounceBatched?: boolean;
   };
 
   const handleTeamsMessageNow = async (params: MSTeamsDebounceEntry) => {
@@ -474,6 +482,86 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
     });
 
     const mediaPayload = buildMSTeamsMediaPayload(mediaList);
+
+    // Fetch thread context from Graph API for channel thread replies.
+    // Skip when debounce-batched: the batched text already includes recent messages,
+    // and we only have the last activity.id so earlier debounced replies would be duplicated.
+    let threadContextBody = "";
+    if (isChannel && conversationMessageId && teamId && !params.debounceBatched) {
+      try {
+        const graphToken = await resolveGraphToken(cfg);
+        // channelData.team.id is a conversation ID (19:xxx@thread.tacv2), NOT the Azure AD group ID.
+        // Graph API needs the group GUID. Resolve it via internalId matching.
+        const channelData = activity.channelData as Record<string, unknown> | undefined;
+        const teamObj = channelData?.team as Record<string, unknown> | undefined;
+        let graphTeamId = (teamObj?.aadGroupId as string) ?? "";
+        if (!graphTeamId) {
+          graphTeamId = (await resolveTeamGroupId(graphToken, teamId)) ?? "";
+          log.debug?.("resolved team group ID", { graphTeamId: graphTeamId || "FAILED" });
+        }
+        if (!graphTeamId) {
+          throw new Error("Could not resolve team group ID");
+        }
+        const [parentMsg, replies] = await Promise.all([
+          fetchChannelMessage({
+            token: graphToken,
+            teamId: graphTeamId,
+            channelId: conversationId,
+            messageId: conversationMessageId,
+          }),
+          fetchThreadReplies({
+            token: graphToken,
+            teamId: graphTeamId,
+            channelId: conversationId,
+            messageId: conversationMessageId,
+            top: 50,
+          }),
+        ]);
+        const threadMessages: string[] = [];
+        // Skip the parent message if the current activity IS the thread root to avoid duplication.
+        const currentActivityId = activity.id;
+        const isThreadRoot = parentMsg?.id === currentActivityId;
+        if (parentMsg?.body?.content && !isThreadRoot) {
+          const sender = parentMsg.from?.user?.displayName ?? "Unknown";
+          const content = stripHtmlTags(parentMsg.body.content);
+          if (content) {
+            threadMessages.push(`${sender}: ${content}`);
+          }
+        }
+        // Exclude the current message from replies to avoid duplication.
+        // Compare by both id and createdDateTime since Bot Framework activity.id
+        // and Graph API reply.id may use different formats.
+        const currentTimestamp = timestamp?.toISOString();
+        for (const reply of replies) {
+          if (reply.id === currentActivityId) continue;
+          if (currentTimestamp && reply.createdDateTime === currentTimestamp) continue;
+          // Skip replies newer than the triggering activity to avoid injecting future context
+          if (currentTimestamp && reply.createdDateTime && reply.createdDateTime > currentTimestamp)
+            continue;
+          const sender = reply.from?.user?.displayName ?? "Unknown";
+          const content = reply.body?.content ? stripHtmlTags(reply.body.content) : "";
+          if (content) {
+            threadMessages.push(`${sender}: ${content}`);
+          }
+        }
+        if (threadMessages.length > 0) {
+          threadContextBody =
+            "\n\n--- Thread context (earlier messages) ---\n" +
+            threadMessages.join("\n") +
+            "\n--- End thread context ---\n\n";
+        }
+        log.debug?.("fetched thread context", {
+          parentMessageId: conversationMessageId,
+          threadMessagesCount: threadMessages.length,
+          hasContext: threadContextBody.length > 0,
+        });
+      } catch (err) {
+        log.debug?.("failed to fetch thread context (Graph API)", {
+          error: formatUnknownError(err),
+        });
+      }
+    }
+
     const envelopeFrom = isDirectMessage ? senderName : conversationType;
     const { storePath, envelopeOptions, previousTimestamp } = resolveInboundSessionEnvelopeContext({
       cfg,
@@ -488,7 +576,7 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
       envelope: envelopeOptions,
       body: rawBody,
     });
-    let combinedBody = body;
+    let combinedBody = threadContextBody ? threadContextBody + body : body;
     const isRoomish = !isDirectMessage;
     const historyKey = isRoomish ? conversationId : undefined;
     if (isRoomish && historyKey) {
@@ -518,9 +606,10 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
         : undefined;
     const commandBody = text.trim();
 
+    const bodyForAgent = threadContextBody ? threadContextBody + rawBody : rawBody;
     const ctxPayload = core.channel.reply.finalizeInboundContext({
       Body: combinedBody,
-      BodyForAgent: rawBody,
+      BodyForAgent: bodyForAgent,
       InboundHistory: inboundHistory,
       RawBody: rawBody,
       CommandBody: commandBody,
@@ -694,6 +783,7 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
         attachments: [],
         wasMentioned,
         implicitMention,
+        debounceBatched: true,
       });
     },
     onError: (err) => {
