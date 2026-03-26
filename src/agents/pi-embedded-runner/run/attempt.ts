@@ -6,6 +6,8 @@ import {
   createAgentSession,
   DefaultResourceLoader,
   SessionManager,
+  type AgentSession,
+  type PromptOptions,
 } from "@mariozechner/pi-coding-agent";
 import {
   resolveTelegramInlineButtonsScope,
@@ -65,6 +67,7 @@ import { resolveOwnerDisplaySetting } from "../../owner-display.js";
 import { createBundleLspToolRuntime } from "../../pi-bundle-lsp-runtime.js";
 import { createBundleMcpToolRuntime } from "../../pi-bundle-mcp-tools.js";
 import {
+  classifyFailoverReason,
   downgradeOpenAIFunctionCallReasoningPairs,
   isCloudCodeAssistFormatError,
   resolveBootstrapMaxChars,
@@ -118,6 +121,7 @@ import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.j
 import { log } from "../logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
+import { retryPromptOnRateLimit } from "../rate-limit-retry.js";
 import {
   clearActiveEmbeddedRun,
   type EmbeddedPiQueueHandle,
@@ -171,6 +175,12 @@ type PromptBuildHookRunner = {
     event: { prompt: string; messages: unknown[] },
     ctx: PluginHookAgentContext,
   ) => Promise<PluginHookBeforeAgentStartResult | undefined>;
+};
+
+type RetryablePromptSession = {
+  prompt: AgentSession["prompt"];
+  messages: AgentSession["messages"];
+  agent: Pick<AgentSession["agent"], "replaceMessages">;
 };
 
 const SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE = "openclaw.sessions_yield_interrupt";
@@ -283,6 +293,61 @@ export function queueSessionsYieldInterruptMessage(activeSession: {
     display: false,
     details: { source: "sessions_yield" },
     timestamp: Date.now(),
+  });
+}
+
+export async function runPromptWithRateLimitRetry(params: {
+  activeSession: RetryablePromptSession;
+  effectivePrompt: string;
+  images: NonNullable<PromptOptions["images"]>;
+  abortable: <T>(promise: Promise<T>) => Promise<T>;
+  assistantTexts: string[];
+  toolMetas: Array<unknown>;
+  didSendViaMessagingTool: () => boolean;
+  getSuccessfulCronAdds: () => number;
+  abortSignal?: AbortSignal;
+  provider: string;
+  modelId: string;
+}) {
+  const preRetryMessages = params.activeSession.messages.slice();
+  await retryPromptOnRateLimit({
+    prompt: () =>
+      params.images.length > 0
+        ? params.abortable(
+            params.activeSession.prompt(params.effectivePrompt, { images: params.images }),
+          )
+        : params.abortable(params.activeSession.prompt(params.effectivePrompt)),
+    classifyTerminalFailure: () => {
+      const messages = params.activeSession.messages;
+      if (messages.length <= preRetryMessages.length) {
+        return null;
+      }
+      const last = messages[messages.length - 1];
+      if (last?.role !== "assistant") {
+        return null;
+      }
+      if (last.stopReason !== "error") {
+        return null;
+      }
+      const reason = classifyFailoverReason(last.errorMessage ?? "");
+      return {
+        isRateLimit: reason === "rate_limit",
+        rawError: last,
+      };
+    },
+    isReplaySafe: () =>
+      params.assistantTexts.length === 0 &&
+      params.toolMetas.length === 0 &&
+      !params.didSendViaMessagingTool() &&
+      params.getSuccessfulCronAdds() === 0,
+    rewind: () => {
+      if (params.activeSession.messages.length !== preRetryMessages.length) {
+        params.activeSession.agent.replaceMessages(preRetryMessages);
+      }
+    },
+    abortSignal: params.abortSignal,
+    provider: params.provider,
+    modelId: params.modelId,
   });
 }
 
@@ -2894,13 +2959,19 @@ export async function runEmbeddedAttempt(
             inFlightPrompt: effectivePrompt,
           });
 
-          // Only pass images option if there are actually images to pass
-          // This avoids potential issues with models that don't expect the images parameter
-          if (imageResult.images.length > 0) {
-            await abortable(activeSession.prompt(effectivePrompt, { images: imageResult.images }));
-          } else {
-            await abortable(activeSession.prompt(effectivePrompt));
-          }
+          await runPromptWithRateLimitRetry({
+            activeSession,
+            effectivePrompt,
+            images: imageResult.images,
+            abortable,
+            assistantTexts,
+            toolMetas,
+            didSendViaMessagingTool,
+            getSuccessfulCronAdds,
+            abortSignal: runAbortController.signal,
+            provider: params.provider,
+            modelId: params.modelId,
+          });
         } catch (err) {
           // Yield-triggered abort is intentional — treat as clean stop, not error.
           // Check the abort reason to distinguish from external aborts (timeout, user cancel)
