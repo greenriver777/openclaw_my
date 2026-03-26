@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import {
+  getWindowsInstallRoots,
+  getWindowsProgramFilesRoots,
+  normalizeWindowsInstallRoot,
+} from "./windows-install-roots.js";
+
+describe("normalizeWindowsInstallRoot", () => {
+  it("normalizes validated local Windows roots", () => {
+    expect(normalizeWindowsInstallRoot(" D:/Apps/Program Files/ ")).toBe("D:\\Apps\\Program Files");
+  });
+
+  it("rejects invalid or overly broad values", () => {
+    expect(normalizeWindowsInstallRoot("relative\\path")).toBeNull();
+    expect(normalizeWindowsInstallRoot("\\\\server\\share\\Program Files")).toBeNull();
+    expect(normalizeWindowsInstallRoot("D:\\")).toBeNull();
+    expect(normalizeWindowsInstallRoot("D:\\Apps;E:\\Other")).toBeNull();
+  });
+});
+
+describe("getWindowsInstallRoots", () => {
+  it("reads install roots case-insensitively", () => {
+    const roots = getWindowsInstallRoots({
+      systemroot: "D:\\Windows\\",
+      programfiles: "E:\\Programs",
+      "PROGRAMFILES(X86)": "F:\\Programs (x86)\\",
+      programw6432: "E:\\Programs",
+    });
+
+    expect(roots).toEqual({
+      systemRoot: "D:\\Windows",
+      programFiles: "E:\\Programs",
+      programFilesX86: "F:\\Programs (x86)",
+      programW6432: "E:\\Programs",
+    });
+  });
+
+  it("falls back to defaults when env roots are invalid", () => {
+    const roots = getWindowsInstallRoots({
+      SystemRoot: "relative\\Windows",
+      ProgramFiles: "\\\\server\\share\\Program Files",
+      "ProgramFiles(x86)": "D:\\",
+      ProgramW6432: "C:\\Programs;D:\\Other",
+    });
+
+    expect(roots).toEqual({
+      systemRoot: "C:\\Windows",
+      programFiles: "C:\\Program Files",
+      programFilesX86: "C:\\Program Files (x86)",
+      programW6432: null,
+    });
+  });
+});
+
+describe("getWindowsProgramFilesRoots", () => {
+  it("prefers ProgramW6432 and dedupes roots case-insensitively", () => {
+    expect(
+      getWindowsProgramFilesRoots({
+        ProgramW6432: "D:\\Programs",
+        ProgramFiles: "d:\\Programs\\",
+        "ProgramFiles(x86)": "E:\\Programs (x86)",
+      }),
+    ).toEqual(["D:\\Programs", "E:\\Programs (x86)"]);
+  });
+});

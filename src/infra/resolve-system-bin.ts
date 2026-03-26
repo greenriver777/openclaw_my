@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { getWindowsInstallRoots, getWindowsProgramFilesRoots } from "./windows-install-roots.js";
 
 /**
  * Trust level for system binary resolution.
@@ -23,9 +24,6 @@ const UNIX_BASE_TRUSTED_DIRS = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"] as con
 // assurance should stick with "strict".
 const DARWIN_STANDARD_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"] as const;
 const LINUX_STANDARD_DIRS = ["/usr/local/bin"] as const;
-const WINDOWS_SYSTEM_ROOT = "C:\\Windows";
-const WINDOWS_PROGRAM_FILES = "C:\\Program Files";
-const WINDOWS_PROGRAM_FILES_X86 = "C:\\Program Files (x86)";
 
 // Windows extensions to probe when searching for executables.
 const WIN_PATHEXT = [".exe", ".cmd", ".bat", ".com"] as const;
@@ -54,18 +52,16 @@ let isExecutableFn: (filePath: string) => boolean = defaultIsExecutable;
  */
 function buildWindowsTrustedDirs(): readonly string[] {
   const dirs: string[] = [];
-  // Ignore env overrides here: these roots define trust and must not be
-  // steerable via a poisoned launch environment.
-  dirs.push(path.win32.join(WINDOWS_SYSTEM_ROOT, "System32"));
-  dirs.push(path.win32.join(WINDOWS_SYSTEM_ROOT, "SysWOW64"));
+  const { systemRoot } = getWindowsInstallRoots();
+  dirs.push(path.win32.join(systemRoot, "System32"));
+  dirs.push(path.win32.join(systemRoot, "SysWOW64"));
 
-  // OpenSSL common install locations on Windows.
-  dirs.push(path.win32.join(WINDOWS_PROGRAM_FILES, "OpenSSL-Win64", "bin"));
-  dirs.push(path.win32.join(WINDOWS_PROGRAM_FILES, "OpenSSL", "bin"));
-  dirs.push(path.win32.join(WINDOWS_PROGRAM_FILES_X86, "OpenSSL", "bin"));
-
-  // ffmpeg common install locations (choco, winget, manual).
-  dirs.push(path.win32.join(WINDOWS_PROGRAM_FILES, "ffmpeg", "bin"));
+  for (const programFilesRoot of getWindowsProgramFilesRoots()) {
+    // Trust the machine's validated Program Files roots rather than assuming C:.
+    dirs.push(path.win32.join(programFilesRoot, "OpenSSL-Win64", "bin"));
+    dirs.push(path.win32.join(programFilesRoot, "OpenSSL", "bin"));
+    dirs.push(path.win32.join(programFilesRoot, "ffmpeg", "bin"));
+  }
 
   return dirs;
 }

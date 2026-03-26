@@ -1,6 +1,7 @@
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { _getTrustedDirs, _resetResolveSystemBin, resolveSystemBin } from "./resolve-system-bin.js";
+import { getWindowsInstallRoots, getWindowsProgramFilesRoots } from "./windows-install-roots.js";
 
 let executables: Set<string>;
 
@@ -222,31 +223,32 @@ describe("trusted directory list", () => {
   if (process.platform === "win32") {
     it("includes Windows system directories", () => {
       const dirs = _getTrustedDirs();
-      expect(dirs).toContain(path.win32.join("C:\\Windows", "System32"));
+      expect(dirs).toContain(path.win32.join(getWindowsInstallRoots().systemRoot, "System32"));
     });
 
     it("includes Program Files OpenSSL and ffmpeg paths", () => {
       const dirs = _getTrustedDirs();
-      expect(dirs).toContain(path.win32.join("C:\\Program Files", "OpenSSL-Win64", "bin"));
-      expect(dirs).toContain(path.win32.join("C:\\Program Files", "ffmpeg", "bin"));
+      for (const programFilesRoot of getWindowsProgramFilesRoots()) {
+        expect(dirs).toContain(path.win32.join(programFilesRoot, "OpenSSL-Win64", "bin"));
+        expect(dirs).toContain(path.win32.join(programFilesRoot, "ffmpeg", "bin"));
+      }
     });
 
-    it("ignores env overrides for Windows trusted roots", () => {
+    it("uses validated Windows install roots from the environment", () => {
       const savedSystemRoot = process.env.SystemRoot;
       const savedProgramFiles = process.env.ProgramFiles;
       const savedProgramFilesX86 = process.env["ProgramFiles(x86)"];
+      const savedProgramW6432 = process.env.ProgramW6432;
       try {
-        process.env.SystemRoot = "D:\\evil\\Windows";
-        process.env.ProgramFiles = "D:\\evil\\Program Files";
-        process.env["ProgramFiles(x86)"] = "D:\\evil\\Program Files (x86)";
+        process.env.SystemRoot = "D:\\Windows";
+        process.env.ProgramFiles = "D:\\Program Files";
+        process.env.ProgramW6432 = "D:\\Program Files";
+        process.env["ProgramFiles(x86)"] = "E:\\Program Files (x86)";
         _resetResolveSystemBin((p: string) => executables.has(path.resolve(p)));
         const dirs = _getTrustedDirs();
-        expect(dirs).toContain(path.win32.join("C:\\Windows", "System32"));
-        expect(dirs).toContain(path.win32.join("C:\\Program Files", "OpenSSL-Win64", "bin"));
-        expect(dirs).not.toContain(path.win32.join("D:\\evil\\Windows", "System32"));
-        expect(dirs).not.toContain(
-          path.win32.join("D:\\evil\\Program Files", "OpenSSL-Win64", "bin"),
-        );
+        expect(dirs).toContain(path.win32.join("D:\\Windows", "System32"));
+        expect(dirs).toContain(path.win32.join("D:\\Program Files", "OpenSSL-Win64", "bin"));
+        expect(dirs).toContain(path.win32.join("E:\\Program Files (x86)", "OpenSSL", "bin"));
       } finally {
         if (savedSystemRoot === undefined) {
           delete process.env.SystemRoot;
@@ -262,6 +264,51 @@ describe("trusted directory list", () => {
           delete process.env["ProgramFiles(x86)"];
         } else {
           process.env["ProgramFiles(x86)"] = savedProgramFilesX86;
+        }
+        if (savedProgramW6432 === undefined) {
+          delete process.env.ProgramW6432;
+        } else {
+          process.env.ProgramW6432 = savedProgramW6432;
+        }
+        _resetResolveSystemBin();
+      }
+    });
+
+    it("falls back to defaults for invalid Windows install roots", () => {
+      const savedSystemRoot = process.env.SystemRoot;
+      const savedProgramFiles = process.env.ProgramFiles;
+      const savedProgramFilesX86 = process.env["ProgramFiles(x86)"];
+      const savedProgramW6432 = process.env.ProgramW6432;
+      try {
+        process.env.SystemRoot = "relative\\Windows";
+        process.env.ProgramFiles = "\\\\server\\share\\Program Files";
+        process.env.ProgramW6432 = "C:\\Programs;D:\\Other";
+        process.env["ProgramFiles(x86)"] = "D:\\";
+        _resetResolveSystemBin((p: string) => executables.has(path.resolve(p)));
+        const dirs = _getTrustedDirs();
+        expect(dirs).toContain(path.win32.join("C:\\Windows", "System32"));
+        expect(dirs).toContain(path.win32.join("C:\\Program Files", "OpenSSL-Win64", "bin"));
+        expect(dirs).toContain(path.win32.join("C:\\Program Files (x86)", "OpenSSL", "bin"));
+      } finally {
+        if (savedSystemRoot === undefined) {
+          delete process.env.SystemRoot;
+        } else {
+          process.env.SystemRoot = savedSystemRoot;
+        }
+        if (savedProgramFiles === undefined) {
+          delete process.env.ProgramFiles;
+        } else {
+          process.env.ProgramFiles = savedProgramFiles;
+        }
+        if (savedProgramFilesX86 === undefined) {
+          delete process.env["ProgramFiles(x86)"];
+        } else {
+          process.env["ProgramFiles(x86)"] = savedProgramFilesX86;
+        }
+        if (savedProgramW6432 === undefined) {
+          delete process.env.ProgramW6432;
+        } else {
+          process.env.ProgramW6432 = savedProgramW6432;
         }
         _resetResolveSystemBin();
       }
