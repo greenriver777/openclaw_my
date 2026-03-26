@@ -37,6 +37,7 @@ function createTestContext(): {
       toolMetaById: new Map<string, ToolCallSummary>(),
       toolMetas: [],
       toolSummaryById: new Set<string>(),
+      consecutiveToolErrors: null,
       pendingMessagingTargets: new Map<string, MessagingToolSend>(),
       pendingMessagingTexts: new Map<string, string>(),
       pendingMessagingMediaUrls: new Map<string, string[]>(),
@@ -548,5 +549,329 @@ describe("messaging tool media URL tracking", () => {
 
     expect(ctx.state.messagingToolSentMediaUrls).toHaveLength(0);
     expect(ctx.state.pendingMessagingMediaUrls.has("tool-m3")).toBe(false);
+  });
+});
+
+describe("circuit breaker arg signature for messaging tools", () => {
+  async function runMessage(ctx: ToolHandlerContext, to: string, isError: boolean, id: string) {
+    await handleToolExecutionStart(ctx, {
+      type: "tool_execution_start",
+      toolName: "message",
+      toolCallId: id,
+      args: { action: "send", to, content: "hello" },
+    });
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "message",
+      toolCallId: id,
+      isError,
+      result: isError ? { type: "text", text: "Error: delivery failed" } : { ok: true },
+    });
+  }
+
+  it("does not trip circuit when successive failures target different recipients", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    // Three failures, each to a different recipient — should NOT trip the breaker
+    await runMessage(ctx, "channel:111", true, "m1");
+    await runMessage(ctx, "channel:222", true, "m2");
+    await runMessage(ctx, "channel:333", true, "m3");
+
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("trips circuit when successive failures target the same recipient", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    await runMessage(ctx, "channel:999", true, "m1");
+    await runMessage(ctx, "channel:999", true, "m2");
+    await runMessage(ctx, "channel:999", true, "m3");
+
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("circuit breaker arg signature for file_path alias", () => {
+  async function runRead(ctx: ToolHandlerContext, file_path: string, isError: boolean, id: string) {
+    await handleToolExecutionStart(ctx, {
+      type: "tool_execution_start",
+      toolName: "read",
+      toolCallId: id,
+      args: { file_path },
+    });
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "read",
+      toolCallId: id,
+      isError,
+      result: isError ? { type: "text", text: "Error: not found" } : { ok: true },
+    });
+  }
+
+  it("does not trip circuit when read failures target different file_path values", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    await runRead(ctx, "/tmp/a.txt", true, "r1");
+    await runRead(ctx, "/tmp/b.txt", true, "r2");
+    await runRead(ctx, "/tmp/c.txt", true, "r3");
+
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("trips circuit when read failures repeatedly target the same file_path", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    await runRead(ctx, "/tmp/same.txt", true, "r1");
+    await runRead(ctx, "/tmp/same.txt", true, "r2");
+    await runRead(ctx, "/tmp/same.txt", true, "r3");
+
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("circuit breaker arg signature for file alias", () => {
+  async function runEdit(ctx: ToolHandlerContext, file: string, isError: boolean, id: string) {
+    await handleToolExecutionStart(ctx, {
+      type: "tool_execution_start",
+      toolName: "edit",
+      toolCallId: id,
+      args: { file, old_string: "foo", new_string: "bar" },
+    });
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "edit",
+      toolCallId: id,
+      isError,
+      result: isError ? { type: "text", text: "Error: not found" } : { ok: true },
+    });
+  }
+
+  it("does not trip circuit when edit failures target different file values", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    await runEdit(ctx, "/tmp/a.txt", true, "e1");
+    await runEdit(ctx, "/tmp/b.txt", true, "e2");
+    await runEdit(ctx, "/tmp/c.txt", true, "e3");
+
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+describe("circuit breaker arg signature for action-based tools with url/path args", () => {
+  async function runBrowser(ctx: ToolHandlerContext, url: string, isError: boolean, id: string) {
+    await handleToolExecutionStart(ctx, {
+      type: "tool_execution_start",
+      toolName: "browser",
+      toolCallId: id,
+      args: { action: "open", url },
+    });
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "browser",
+      toolCallId: id,
+      isError,
+      result: isError ? { type: "text", text: "Error: navigation failed" } : { ok: true },
+    });
+  }
+
+  it("does not trip circuit when action-based calls have different URLs", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    await runBrowser(ctx, "https://example.com/a", true, "b1");
+    await runBrowser(ctx, "https://example.com/b", true, "b2");
+    await runBrowser(ctx, "https://example.com/c", true, "b3");
+
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("trips circuit when action-based calls repeatedly use the same URL", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    await runBrowser(ctx, "https://example.com/same", true, "b1");
+    await runBrowser(ctx, "https://example.com/same", true, "b2");
+    await runBrowser(ctx, "https://example.com/same", true, "b3");
+
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("circuit breaker arg signature for sessions_send label routing", () => {
+  async function runSessionsSend(
+    ctx: ToolHandlerContext,
+    label: string,
+    isError: boolean,
+    id: string,
+  ) {
+    await handleToolExecutionStart(ctx, {
+      type: "tool_execution_start",
+      toolName: "sessions_send",
+      toolCallId: id,
+      args: { label, message: "hello" },
+    });
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "sessions_send",
+      toolCallId: id,
+      isError,
+      result: isError ? { type: "text", text: "Error: session not visible" } : { ok: true },
+    });
+  }
+
+  it("does not trip circuit when failures target different session labels", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    await runSessionsSend(ctx, "agent-a", true, "s1");
+    await runSessionsSend(ctx, "agent-b", true, "s2");
+    await runSessionsSend(ctx, "agent-c", true, "s3");
+
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("trips circuit when failures repeatedly target the same session label", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    await runSessionsSend(ctx, "agent-x", true, "s1");
+    await runSessionsSend(ctx, "agent-x", true, "s2");
+    await runSessionsSend(ctx, "agent-x", true, "s3");
+
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("circuit breaker probe-reset prevention", () => {
+  async function runExec(ctx: ToolHandlerContext, command: string, isError: boolean, id: string) {
+    await handleToolExecutionStart(ctx, {
+      type: "tool_execution_start",
+      toolName: "exec",
+      toolCallId: id,
+      args: { command },
+    });
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "exec",
+      toolCallId: id,
+      isError,
+      result: isError
+        ? { type: "text", text: "Error: permission denied" }
+        : { type: "text", text: "ok" },
+    });
+  }
+
+  it("does not reset circuit after probe command when already tripped", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    // Trip the circuit with 3 failures of the same command
+    await runExec(ctx, "ls /restricted", true, "t1");
+    await runExec(ctx, "ls /restricted", true, "t2");
+    await runExec(ctx, "ls /restricted", true, "t3");
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    // Model probes with a trivial echo command — should NOT reset circuit
+    await runExec(ctx, "echo test", false, "t4");
+    expect(ctx.state.consecutiveToolErrors).not.toBeNull();
+    expect(ctx.state.consecutiveToolErrors?.tripped).toBe(true);
+
+    // Original failing command recurs — should re-fire steer
+    await runExec(ctx, "ls /restricted", true, "t5");
+    expect(onError).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not re-fire steer on plain consecutive failures after threshold (no probe)", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    // Trip at count 3
+    await runExec(ctx, "ls /restricted", true, "t1");
+    await runExec(ctx, "ls /restricted", true, "t2");
+    await runExec(ctx, "ls /restricted", true, "t3");
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    // Further failures with no probe in between — must NOT re-fire
+    await runExec(ctx, "ls /restricted", true, "t4");
+    await runExec(ctx, "ls /restricted", true, "t5");
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not trip circuit when long commands differ only beyond 100 chars", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    // Build two commands that share the first 100 chars but differ afterward.
+    const prefix = 'node -e \'require("fs").writeFileSync("/tmp/out.txt", ' + "x".repeat(50);
+    const cmdA = prefix + "A'.repeat(1))'\n";
+    const cmdB = prefix + "B'.repeat(1))'\n";
+    expect(cmdA.slice(0, 100)).toBe(cmdB.slice(0, 100)); // confirm shared prefix
+    expect(cmdA).not.toBe(cmdB);
+
+    // Three failures alternating between the two long commands — should NOT trip breaker
+    await runExec(ctx, cmdA, true, "t1");
+    await runExec(ctx, cmdB, true, "t2");
+    await runExec(ctx, cmdA, true, "t3");
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("resets circuit when exact same pipe-containing command succeeds after trip", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    // Trip with a command that contains "|"
+    await runExec(ctx, "cat /etc/hosts | grep foo", true, "t1");
+    await runExec(ctx, "cat /etc/hosts | grep foo", true, "t2");
+    await runExec(ctx, "cat /etc/hosts | grep foo", true, "t3");
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    // Exact same command now succeeds — problem resolved, circuit should reset
+    await runExec(ctx, "cat /etc/hosts | grep foo", false, "t4");
+    expect(ctx.state.consecutiveToolErrors).toBeNull();
+  });
+
+  it("resets circuit when a different tool succeeds after trip", async () => {
+    const { ctx } = createTestContext();
+    const onError = vi.fn();
+    ctx.params.onConsecutiveToolError = onError;
+
+    await runExec(ctx, "ls /restricted", true, "t1");
+    await runExec(ctx, "ls /restricted", true, "t2");
+    await runExec(ctx, "ls /restricted", true, "t3");
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    // A different tool succeeds — agent found a real alternative
+    await handleToolExecutionStart(ctx, {
+      type: "tool_execution_start",
+      toolName: "write",
+      toolCallId: "t4",
+      args: { path: "/tmp/out.txt", content: "hello" },
+    });
+    await handleToolExecutionEnd(ctx, {
+      type: "tool_execution_end",
+      toolName: "write",
+      toolCallId: "t4",
+      isError: false,
+      result: { type: "text", text: "ok" },
+    });
+    expect(ctx.state.consecutiveToolErrors).toBeNull();
   });
 });
