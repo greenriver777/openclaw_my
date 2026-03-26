@@ -435,13 +435,11 @@ export async function authorizeGatewayConnect(
     resolveRequestClientIp(req, trustedProxies, params.allowRealIpFallback === true) ??
     req?.socket?.remoteAddress;
   const rateLimitScope = params.rateLimitScope ?? AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET;
-  const localLoopbackWithoutProxyHeaders =
-    Boolean(req) &&
-    isLoopbackAddress(req?.socket?.remoteAddress) &&
-    !hasConfiguredTrustedProxyHeaders(req, auth.trustedProxy);
+  const localDirectWithoutProxyHeaders =
+    localDirect && !hasConfiguredTrustedProxyHeaders(req, auth.trustedProxy);
 
   if (auth.mode === "trusted-proxy") {
-    if (localLoopbackWithoutProxyHeaders && limiter) {
+    if (localDirectWithoutProxyHeaders && limiter) {
       const rlCheck: RateLimitCheckResult = limiter.check(ip, rateLimitScope);
       if (!rlCheck.allowed) {
         return {
@@ -453,7 +451,7 @@ export async function authorizeGatewayConnect(
       }
     }
 
-    if (localLoopbackWithoutProxyHeaders) {
+    if (localDirectWithoutProxyHeaders) {
       const sharedSecretFallback = authorizeSharedSecretFallback({
         auth,
         connectAuth,
