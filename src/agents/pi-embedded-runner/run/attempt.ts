@@ -14,6 +14,7 @@ import {
 import { resolveHeartbeatPrompt } from "../../../auto-reply/heartbeat.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
 import type { OpenClawConfig } from "../../../config/config.js";
+import { resolveStateDir } from "../../../config/paths.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
 import {
   ensureGlobalUndiciEnvProxyDispatcher,
@@ -55,6 +56,7 @@ import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
 import { resolveOpenClawDocsPath } from "../../docs-path.js";
 import { isTimeoutError } from "../../failover-error.js";
 import { resolveImageSanitizationLimits } from "../../image-sanitization.js";
+import { wrapStreamFnWithReActFallback } from "../../local/react-fallback-stream.js";
 import { resolveModelAuthMode } from "../../model-auth.js";
 import { resolveToolCallArgumentsEncoding } from "../../model-compat.js";
 import { normalizeProviderId, resolveDefaultModelForAgent } from "../../model-selection.js";
@@ -2404,6 +2406,16 @@ export async function runEmbeddedAttempt(
         }
         return innerStreamFn(model, context, options);
       };
+
+      const fallbackProviderConfig = params.config?.models?.providers?.[providerIdForNumCtx];
+      activeSession.agent.streamFn = wrapStreamFnWithReActFallback(activeSession.agent.streamFn, {
+        modelId: params.modelId,
+        providerId: providerIdForNumCtx,
+        providerType: fallbackProviderConfig?.api ?? providerIdForNumCtx,
+        toolFallback: fallbackProviderConfig?.toolFallback,
+        reactProfile: fallbackProviderConfig?.reactProfile,
+        configDir: resolveStateDir(),
+      });
 
       // Some models emit tool names with surrounding whitespace (e.g. " read ").
       // pi-agent-core dispatches tool calls with exact string matching, so normalize
