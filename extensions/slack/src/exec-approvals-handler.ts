@@ -19,6 +19,7 @@ import {
   resolveSlackExecApprovalConfig,
   resolveSlackExecApprovalTarget,
 } from "./exec-approvals.js";
+import { escapeSlackMrkdwn } from "./monitor/mrkdwn.js";
 import type { OpenClawConfig } from "./runtime-api.js";
 import { parseSlackTarget } from "./targets.js";
 import { truncateSlackText } from "./truncate.js";
@@ -340,16 +341,26 @@ export class SlackExecApprovalHandler {
       return;
     }
 
+    // Sanitize backticks in the command text to prevent Slack mrkdwn code
+    // block breakout. Slack only supports triple-backtick fences, so any
+    // literal backticks in the command would prematurely close the block.
+    // Insert a zero-width space before each backtick (same approach as Discord).
+    const rawCommand = resolveExecApprovalCommandDisplay(request.request).commandText;
+    const safeCommand = rawCommand.replace(/`/g, "\u200b`");
+
     const payloadParams: ExecApprovalPendingReplyParams = {
       approvalId: request.id,
       approvalSlug: request.id.slice(0, 8),
       approvalCommandId: request.id,
-      command: resolveExecApprovalCommandDisplay(request.request).commandText,
+      command: safeCommand,
       cwd: request.request.cwd ?? undefined,
       host: request.request.host === "node" ? "node" : "gateway",
       nodeId: request.request.nodeId ?? undefined,
       expiresAtMs: request.expiresAtMs,
       nowMs: this.nowMs(),
+      // Escape user-controlled fields interpolated outside code fences to
+      // prevent mrkdwn injection (fake links, formatting breakout).
+      escapeText: escapeSlackMrkdwn,
     };
     const payload = buildExecApprovalPendingReplyPayload(payloadParams);
     const messageText = payload.text ?? "Exec approval required.";
@@ -448,7 +459,9 @@ export class SlackExecApprovalHandler {
         : resolved.decision === "allow-always"
           ? "Allowed (always)"
           : "Denied";
-    const byLabel = resolved.resolvedBy ? ` by ${resolved.resolvedBy}` : "";
+    // Escape resolvedBy to prevent mrkdwn injection in the resolved message.
+    const safeResolvedBy = resolved.resolvedBy ? escapeSlackMrkdwn(resolved.resolvedBy) : "";
+    const byLabel = safeResolvedBy ? ` by ${safeResolvedBy}` : "";
 
     await Promise.allSettled(
       pending.messages.map(async (message) => {
