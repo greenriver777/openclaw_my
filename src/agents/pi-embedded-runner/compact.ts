@@ -436,21 +436,20 @@ export async function runPostCompactionSideEffects(params: {
     sessionFile,
     mode: resolvePostCompactionIndexSyncMode(params.config),
   });
-  // Episodic memory encoding — runs after session memory sync, never breaks main flow
+  // Episodic memory encoding — fire-and-forget so it never adds latency to the
+  // compaction path (LLM + embedding calls can take several seconds).
   if (params.config) {
     const agentId = resolveSessionAgentId({
       sessionKey: params.sessionKey,
       config: params.config,
     });
-    try {
-      await runPostCompactionEpisodicEncoding({
-        config: params.config,
-        agentId,
-        sessionFile,
-      });
-    } catch (err) {
+    void runPostCompactionEpisodicEncoding({
+      config: params.config,
+      agentId,
+      sessionFile,
+    }).catch((err) => {
       memLog.warn(`episodic encoding skipped (post-compaction): ${String(err)}`);
-    }
+    });
   }
 }
 
