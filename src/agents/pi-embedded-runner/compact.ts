@@ -410,6 +410,17 @@ async function runPostCompactionEpisodicEncoding(params: {
   const store = new EpisodicStore(dbPath);
   try {
     const sessionKey = path.basename(params.sessionFile, ".jsonl");
+
+    // Skip encoding if episodes for this session already exist — repeated
+    // compactions of the same file would otherwise produce duplicate entries
+    // that bias retrieval toward that conversation.
+    if (store.countBySession(params.agentId, sessionKey) > 0) {
+      memLog.debug(
+        `episodic: skipping ${path.basename(params.sessionFile)} — episodes already stored`,
+      );
+      return;
+    }
+
     for (const ep of episodes) {
       // Generate embedding for the episode so semantic search works immediately
       let embedding: Float32Array | undefined;
