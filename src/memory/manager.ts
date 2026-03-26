@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { type FSWatcher } from "chokidar";
 import { resolveAgentDir, resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
@@ -17,6 +18,9 @@ import {
   type OpenAiEmbeddingClient,
   type VoyageEmbeddingClient,
 } from "./embeddings.js";
+import { createEpisodeEncoder } from "./episodic/encoder.js";
+import { EpisodicSearch } from "./episodic/search.js";
+import { EpisodicStore } from "./episodic/store.js";
 import { bm25RankToScore, buildFtsQuery, mergeHybridResults } from "./hybrid.js";
 import { MemoryManagerEmbeddingOps } from "./manager-embedding-ops.js";
 import { searchKeyword, searchVector } from "./manager-search.js";
@@ -328,6 +332,24 @@ export class MemoryIndexManager extends MemoryManagerEmbeddingOps implements Mem
       sessionKey?: string;
     },
   ): Promise<MemorySearchResult[]> {
+    const maxResults = opts?.maxResults ?? this.settings.query.maxResults;
+    const base = await this.searchCore(query, opts);
+    const episodic = await this.searchEpisodic(query, opts).catch((err) => {
+      log.warn(`episodic search skipped: ${String(err)}`);
+      return [] as MemorySearchResult[];
+    });
+    // Merge both result sets, globally re-rank by score, and cap at maxResults
+    return [...base, ...episodic].toSorted((a, b) => b.score - a.score).slice(0, maxResults);
+  }
+
+  private async searchCore(
+    query: string,
+    opts?: {
+      maxResults?: number;
+      minScore?: number;
+      sessionKey?: string;
+    },
+  ): Promise<MemorySearchResult[]> {
     const cleaned = query.trim();
     if (!cleaned) {
       return [];
@@ -433,6 +455,58 @@ export class MemoryIndexManager extends MemoryManagerEmbeddingOps implements Mem
           entry.score >= relaxedMinScore,
       )
       .slice(0, maxResults);
+  }
+
+  /** Search episodic memory if enabled. Returns empty array when disabled or unavailable. */
+  private async searchEpisodic(
+    query: string,
+    opts?: { maxResults?: number; minScore?: number },
+  ): Promise<MemorySearchResult[]> {
+    const memSearch = resolveMemorySearchConfig(this.cfg, this.agentId);
+    const episodicCfg = memSearch?.episodic;
+    if (!episodicCfg?.enabled) {
+      return [];
+    }
+
+    const agentBaseDir = resolveAgentDir(this.cfg, this.agentId);
+    const dbPath = path.join(agentBaseDir, "episodic", "episodes.db");
+    const store = new EpisodicStore(dbPath);
+    try {
+      const encoder = await createEpisodeEncoder(this.cfg, this.agentId);
+      const minScore = opts?.minScore ?? this.settings.query.minScore;
+      const maxResults = opts?.maxResults ?? this.settings.query.maxResults;
+
+      const searcher = new EpisodicSearch(store, encoder);
+      const episodicResults = await searcher.search({
+        query,
+        limit: maxResults,
+      });
+
+      return episodicResults
+        .filter((r) => r.score >= minScore)
+        .map((r) => {
+          const snippet = r.episode.details
+            ? `${r.episode.summary}\n${r.episode.details}`
+            : r.episode.summary;
+          return {
+            // Use "episodes/<id>" so downstream citation rendering produces a
+            // human-readable label rather than a bare UUID, and avoids the
+            // "episodic:<id>" prefix being mistaken for a file path by memory_get.
+            path: `episodes/${r.episode.id}`,
+            // Episodes are atomic records, not line-addressable files.
+            // Use startLine: 1 / endLine: 1 so citation formatters produce
+            // "#L1" rather than the invalid "#L0".
+            startLine: 1,
+            endLine: 1,
+            score: r.score,
+            snippet,
+            source: "episodes" as const,
+            citation: r.episode.created_at,
+          };
+        });
+    } finally {
+      store.close();
+    }
   }
 
   private hasIndexedContent(): boolean {
