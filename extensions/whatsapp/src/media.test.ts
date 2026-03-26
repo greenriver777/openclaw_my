@@ -15,7 +15,11 @@ let loadWebMedia: typeof import("./media.js").loadWebMedia;
 let loadWebMediaRaw: typeof import("./media.js").loadWebMediaRaw;
 let optimizeImageToJpeg: typeof import("./media.js").optimizeImageToJpeg;
 
-const convertHeicToJpegMock = vi.fn();
+const { convertHeicToJpegMock, detectMimeMock, runFfprobeMock } = vi.hoisted(() => ({
+  convertHeicToJpegMock: vi.fn(),
+  detectMimeMock: vi.fn(),
+  runFfprobeMock: vi.fn(),
+}));
 
 vi.mock("../../../src/media/image-ops.js", async () => {
   const actual = await vi.importActual<typeof import("../../../src/media/image-ops.js")>(
@@ -31,8 +35,16 @@ vi.mock("openclaw/plugin-sdk/media-runtime", async () => {
   const actual = await vi.importActual<typeof import("openclaw/plugin-sdk/media-runtime")>(
     "openclaw/plugin-sdk/media-runtime",
   );
+  detectMimeMock.mockImplementation((...args: Parameters<typeof actual.detectMime>) =>
+    actual.detectMime(...args),
+  );
+  runFfprobeMock.mockImplementation((...args: Parameters<typeof actual.runFfprobe>) =>
+    actual.runFfprobe(...args),
+  );
   return {
     ...actual,
+    detectMime: (...args: Parameters<typeof actual.detectMime>) => detectMimeMock(...args),
+    runFfprobe: (...args: Parameters<typeof actual.runFfprobe>) => runFfprobeMock(...args),
     convertHeicToJpeg: (...args: unknown[]) => convertHeicToJpegMock(...args),
   };
 });
@@ -217,6 +229,17 @@ describe("web media loading", () => {
     // Confirm the output is actually JPEG (magic bytes 0xFF 0xD8)
     expect(result.buffer[0]).toBe(0xff);
     expect(result.buffer[1]).toBe(0xd8);
+  });
+
+  it("relabels audio-only webm files as audio before delivery", async () => {
+    const audioOnlyWebmFile = await writeTempFile(Buffer.from("fake-webm"), ".webm");
+    detectMimeMock.mockResolvedValueOnce("video/webm");
+    runFfprobeMock.mockResolvedValueOnce("audio\n");
+
+    const result = await loadWebMedia(audioOnlyWebmFile, 1024 * 1024);
+
+    expect(result.kind).toBe("audio");
+    expect(result.contentType).toBe("audio/webm");
   });
 
   it("includes URL + status in fetch errors", async () => {

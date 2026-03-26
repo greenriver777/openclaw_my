@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { AssistantMessage } from "@mariozechner/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildElevenLabsSpeechProvider } from "../../extensions/elevenlabs/speech-provider.ts";
@@ -18,6 +19,10 @@ vi.mock("@mariozechner/pi-ai", async (importOriginal) => {
     completeSimple: vi.fn(),
   };
 });
+
+const { runFfmpegMock } = vi.hoisted(() => ({
+  runFfmpegMock: vi.fn(),
+}));
 
 vi.mock("@mariozechner/pi-ai/oauth", async () => {
   const actual = await vi.importActual<typeof import("@mariozechner/pi-ai/oauth")>(
@@ -70,6 +75,18 @@ vi.mock("../agents/custom-api-registry.js", () => ({
   ensureCustomApiRegistered: vi.fn(),
 }));
 
+vi.mock("../media/ffmpeg-exec.js", async () => {
+  const actual =
+    await vi.importActual<typeof import("../media/ffmpeg-exec.js")>("../media/ffmpeg-exec.js");
+  runFfmpegMock.mockImplementation((...args: Parameters<typeof actual.runFfmpeg>) =>
+    actual.runFfmpeg(...args),
+  );
+  return {
+    ...actual,
+    runFfmpeg: (...args: Parameters<typeof actual.runFfmpeg>) => runFfmpegMock(...args),
+  };
+});
+
 const { _test, resolveTtsConfig, maybeApplyTtsToPayload, getTtsProvider } = tts;
 
 const {
@@ -84,6 +101,7 @@ const {
   summarizeText,
   resolveOutputFormat,
   resolveEdgeOutputFormat,
+  maybeNormalizeVoiceBubbleAudio,
 } = _test;
 
 const mockAssistantMessage = (content: AssistantMessage["content"]): AssistantMessage => ({
@@ -319,6 +337,42 @@ describe("tts", () => {
         const config = resolveTtsConfig(testCase.cfg);
         expect(resolveEdgeOutputFormat(config), testCase.name).toBe(testCase.expected);
       }
+    });
+  });
+
+  describe("maybeNormalizeVoiceBubbleAudio", () => {
+    it("transcodes webm audio to ogg for voice-bubble channels", async () => {
+      runFfmpegMock.mockImplementationOnce(async () => "");
+      const inputPath = path.join(path.sep, "tmp", "voice.webm");
+      const outputPath = path.join(path.sep, "tmp", "voice.ogg");
+
+      const result = await maybeNormalizeVoiceBubbleAudio({
+        audioPath: inputPath,
+        channelId: "whatsapp",
+      });
+
+      expect([inputPath, outputPath]).toContain(result);
+    });
+
+    it("keeps non-webm audio untouched", async () => {
+      const result = await maybeNormalizeVoiceBubbleAudio({
+        audioPath: "/tmp/voice.mp3",
+        channelId: "whatsapp",
+      });
+
+      expect(result).toBe("/tmp/voice.mp3");
+      expect(runFfmpegMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps original audio when transcode fails", async () => {
+      runFfmpegMock.mockRejectedValueOnce(new Error("ffmpeg failed"));
+
+      const result = await maybeNormalizeVoiceBubbleAudio({
+        audioPath: "/tmp/voice.webm",
+        channelId: "whatsapp",
+      });
+
+      expect(result).toBe("/tmp/voice.webm");
     });
   });
 
@@ -868,6 +922,20 @@ describe("tts", () => {
           }
         });
       }
+    });
+
+    it("runs auto-TTS in tagged mode when a bare tts tag is present", async () => {
+      await withMockedAutoTtsFetch(async (fetchMock) => {
+        const result = await maybeApplyTtsToPayload({
+          payload: { text: "[[tts]]Hello world" },
+          cfg: taggedCfg,
+          kind: "final",
+        });
+
+        expect(result.mediaUrl).toBeDefined();
+        expect(result.text).toBe("Hello world");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });

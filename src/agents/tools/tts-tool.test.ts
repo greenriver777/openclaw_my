@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../auto-reply/tokens.js", () => ({
   SILENT_REPLY_TOKEN: "QUIET_TOKEN",
@@ -8,10 +8,16 @@ vi.mock("../../tts/tts.js", () => ({
   textToSpeech: vi.fn(),
 }));
 
-const { createTtsTool } = await import("./tts-tool.js");
-const { textToSpeech } = await import("../../tts/tts.js");
+let createTtsTool: typeof import("./tts-tool.js").createTtsTool;
+let textToSpeech: typeof import("../../tts/tts.js").textToSpeech;
 
 describe("createTtsTool", () => {
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ createTtsTool } = await import("./tts-tool.js"));
+    ({ textToSpeech } = await import("../../tts/tts.js"));
+  });
+
   it("uses SILENT_REPLY_TOKEN in guidance text", () => {
     const tool = createTtsTool();
 
