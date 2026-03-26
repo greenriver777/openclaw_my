@@ -276,11 +276,13 @@ describe("trusted directory list", () => {
 
     it("falls back to defaults for invalid Windows install roots", () => {
       const savedSystemRoot = process.env.SystemRoot;
+      const savedWindir = process.env.WINDIR;
       const savedProgramFiles = process.env.ProgramFiles;
       const savedProgramFilesX86 = process.env["ProgramFiles(x86)"];
       const savedProgramW6432 = process.env.ProgramW6432;
       try {
         process.env.SystemRoot = "relative\\Windows";
+        process.env.WINDIR = "relative\\Windir";
         process.env.ProgramFiles = "\\\\server\\share\\Program Files";
         process.env.ProgramW6432 = "C:\\Programs;D:\\Other";
         process.env["ProgramFiles(x86)"] = "D:\\";
@@ -294,6 +296,11 @@ describe("trusted directory list", () => {
           delete process.env.SystemRoot;
         } else {
           process.env.SystemRoot = savedSystemRoot;
+        }
+        if (savedWindir === undefined) {
+          delete process.env.WINDIR;
+        } else {
+          process.env.WINDIR = savedWindir;
         }
         if (savedProgramFiles === undefined) {
           delete process.env.ProgramFiles;
