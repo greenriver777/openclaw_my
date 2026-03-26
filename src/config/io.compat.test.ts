@@ -196,12 +196,12 @@ describe("config io paths", () => {
     });
   });
 
-  it("still warns for same-base prerelease configs", async () => {
+  it("still warns for future-base prerelease configs", async () => {
     const parsedVersion = parseOpenClawVersion(VERSION);
     if (!parsedVersion) {
       throw new Error(`Unable to parse VERSION: ${VERSION}`);
     }
-    const touchedVersion = `${parsedVersion.major}.${parsedVersion.minor}.${parsedVersion.patch}-beta.1`;
+    const touchedVersion = `${parsedVersion.major}.${parsedVersion.minor}.${parsedVersion.patch + 1}-beta.1`;
 
     await withTempHome(async (home) => {
       const configDir = path.join(home, ".openclaw");
