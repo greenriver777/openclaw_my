@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -359,7 +360,7 @@ async function runPostCompactionEpisodicEncoding(params: {
     return;
   }
 
-  const encoder = createEpisodeEncoder(params.config, params.agentId);
+  const encoder = await createEpisodeEncoder(params.config, params.agentId);
   const episodes = await encoder.encode(entry.content, params.agentId);
   if (episodes.length === 0) {
     return;
@@ -371,12 +372,17 @@ async function runPostCompactionEpisodicEncoding(params: {
   try {
     const sessionKey = path.basename(params.sessionFile, ".jsonl");
 
-    // Skip encoding if episodes for this session already exist — repeated
-    // compactions of the same file would otherwise produce duplicate entries
-    // that bias retrieval toward that conversation.
-    if (store.countBySession(params.agentId, sessionKey) > 0) {
+    // Compute a SHA-256 hash of the conversation content so that each
+    // unique compaction snapshot gets its own episode set.  This allows
+    // long-lived sessions to accumulate episodes across multiple compaction
+    // passes (different content → different hash → new episodes stored),
+    // while still preventing duplicate insertion when the exact same content
+    // is compacted again (same hash → skip).
+    const contentHash = crypto.createHash("sha256").update(entry.content).digest("hex");
+
+    if (store.hasEpisodesForContentHash(params.agentId, sessionKey, contentHash)) {
       memLog.debug(
-        `episodic: skipping ${path.basename(params.sessionFile)} — episodes already stored`,
+        `episodic: skipping ${path.basename(params.sessionFile)} — content already encoded (hash ${contentHash.slice(0, 8)})`,
       );
       return;
     }
@@ -394,6 +400,7 @@ async function runPostCompactionEpisodicEncoding(params: {
       store.create({
         agent_id: params.agentId,
         session_key: sessionKey,
+        context_hash: contentHash,
         created_at: new Date().toISOString(),
         summary: ep.summary,
         details: ep.details,
